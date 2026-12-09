@@ -1,10 +1,3 @@
-"""Textual UI for encrypted LAN file drop (Snapdrop-style).
-
-Left: peers auto-discovered on the network. Right: a transfer log. Select a
-peer and pick a file; it is encrypted to that peer and sent. Incoming files are
-decrypted, signature-checked and saved automatically.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,9 +13,7 @@ from . import discovery as disco
 from . import drop
 from . import keyring as kr
 
-
 class SendFileModal(ModalScreen[str | None]):
-    """Pick a file to send: type a path or choose one from the current folder."""
 
     def __init__(self, peer_name: str) -> None:
         super().__init__()
@@ -67,7 +58,6 @@ class SendFileModal(ModalScreen[str | None]):
             return
         self.dismiss(value)
 
-
 class DropApp(App[None]):
     CSS = """
     #panes { height: 1fr; }
@@ -107,7 +97,7 @@ class DropApp(App[None]):
         self._discovery = discovery
         self._server = None
         self._peers: list[disco.Peer] = []
-        self._received: list[drop.ReceivedFile] = []  # observable by tests
+        self._received: list[drop.ReceivedFile] = []
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -139,8 +129,6 @@ class DropApp(App[None]):
         self.set_interval(1.5, self._refresh_peers)
         self._refresh_peers()
 
-    # --- helpers ---------------------------------------------------------
-
     def _log(self, text: str) -> None:
         self._log_widget.write(text)
 
@@ -150,7 +138,7 @@ class DropApp(App[None]):
     def _start_discovery(self) -> None:
         try:
             self._discovery.start()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.call_from_thread(self._log, f"[yellow]discovery unavailable: {exc}[/yellow]")
 
     async def _start_server(self) -> None:
@@ -173,8 +161,6 @@ class DropApp(App[None]):
     def action_refresh(self) -> None:
         self._refresh_peers()
 
-    # --- receive ---------------------------------------------------------
-
     def _on_received(self, rf: drop.ReceivedFile) -> None:
         self._received.append(rf)
         if rf.sender_fingerprint:
@@ -184,8 +170,6 @@ class DropApp(App[None]):
         else:
             sender = "unknown (unsigned)"
         self._log(f"[green]received[/green] {rf.filename} ({rf.size} B) from {sender} -> {rf.saved_path}")
-
-    # --- send ------------------------------------------------------------
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         row = event.cursor_row
@@ -212,7 +196,7 @@ class DropApp(App[None]):
             ack = await drop.send_file(
                 peer.address, peer.port, self.identity, peer.public_key(), file
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._log(f"[red]send to {peer.name} failed: {exc}[/red]")
             return
         if ack.get("ok"):
@@ -227,7 +211,6 @@ class DropApp(App[None]):
             self.run_worker(discovery.stop, thread=True, name="disco-stop")
         if self._server is not None:
             self._server.close()
-
 
 def run(
     ring: kr.Keyring,

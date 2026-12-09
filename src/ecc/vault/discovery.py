@@ -1,20 +1,3 @@
-"""LAN peer discovery via mDNS / DNS-SD (zeroconf).
-
-Each running instance advertises an ``_eccvault._tcp`` service carrying its
-display name, port and public key, and browses for everyone else advertising
-the same service. This is the same mechanism AirPlay and Chromecast use to
-find each other on a local network, so no IP addresses need to be typed.
-
-The public key travels in the advertisement, so a discovered peer can be shown
-as *verified* (its fingerprint matches a known contact) or *new* before you
-connect. mDNS records are unauthenticated, so fingerprint confirmation still
-matters — discovery is convenience, not trust.
-
-zeroconf runs its own background thread and calls the registry's listener
-methods from it; the registry is lock-guarded and the UI polls ``peers()``, so
-no cross-thread UI calls are needed.
-"""
-
 from __future__ import annotations
 
 import socket
@@ -28,7 +11,6 @@ from ..curve import Point
 from ..curves import get_curve
 
 SERVICE_TYPE = "_eccvault._tcp.local."
-
 
 @dataclass(frozen=True)
 class Peer:
@@ -45,9 +27,7 @@ class Peer:
     def fingerprint(self) -> str:
         return keys.fingerprint(self.public_key())
 
-
 def local_ip() -> str:
-    """Best-effort primary LAN IPv4 address."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
@@ -57,7 +37,6 @@ def local_ip() -> str:
     finally:
         s.close()
 
-
 def txt_properties(name: str, identity: keys.KeyPair) -> dict[bytes, bytes]:
     return {
         b"name": name.encode(),
@@ -65,9 +44,7 @@ def txt_properties(name: str, identity: keys.KeyPair) -> dict[bytes, bytes]:
         b"pub": keys.public_key_to_bytes(identity.public, compressed=True).hex().encode(),
     }
 
-
 def peer_from_service_info(info: ServiceInfo) -> Peer | None:
-    """Parse a zeroconf ServiceInfo into a Peer, or None if it is incomplete."""
     addresses = info.parsed_addresses()
     if not addresses:
         return None
@@ -88,9 +65,7 @@ def peer_from_service_info(info: ServiceInfo) -> Peer | None:
     except (UnicodeDecodeError, ValueError):
         return None
 
-
 class PeerRegistry(ServiceListener):
-    """Thread-safe set of discovered peers, excluding our own advertisement."""
 
     def __init__(self, own_service_name: str | None = None) -> None:
         self._peers: dict[str, Peer] = {}
@@ -122,9 +97,7 @@ class PeerRegistry(ServiceListener):
         with self._lock:
             return sorted(self._peers.values(), key=lambda p: p.name.lower())
 
-
 class Discovery:
-    """Advertise this instance and browse for peers on the LAN."""
 
     def __init__(self, name: str, identity: keys.KeyPair, port: int) -> None:
         self.name = name
@@ -163,7 +136,7 @@ class Discovery:
                 if self._info is not None:
                     self._zc.unregister_service(self._info)
                 self._zc.close()
-        except Exception:  # noqa: BLE001 - teardown best-effort
+        except Exception:
             pass
         finally:
             self._zc = None

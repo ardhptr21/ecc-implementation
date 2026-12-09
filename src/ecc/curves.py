@@ -1,13 +1,7 @@
-"""Standard named curves with their domain parameters.
-
-Parameters taken from the SEC 2 / NIST FIPS 186-4 specifications.
-"""
-
 from __future__ import annotations
 
 from .curve import Curve
 
-# Bitcoin's curve. a = 0, b = 7.
 secp256k1 = Curve(
     name="secp256k1",
     p=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F,
@@ -19,7 +13,6 @@ secp256k1 = Curve(
     h=1,
 )
 
-# NIST P-256 (a.k.a. secp256r1 / prime256v1).
 P256 = Curve(
     name="P-256",
     p=0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF,
@@ -31,15 +24,11 @@ P256 = Curve(
     h=1,
 )
 
-# A tiny toy curve for hand-checking and unit tests: y^2 = x^3 + 2x + 2 (mod 17).
-# Base point (5, 1) has order 19.
 toy = Curve(name="toy", p=17, a=2, b=2, Gx=5, Gy=1, n=19, h=1)
 
 CURVES = {c.name: c for c in (secp256k1, P256, toy)}
 
-
 def get_curve(name: str) -> Curve:
-    """Look up a curve by name, e.g. ``get_curve("secp256k1")``."""
     try:
         return CURVES[name]
     except KeyError:

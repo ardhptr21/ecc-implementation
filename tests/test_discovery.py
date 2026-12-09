@@ -1,10 +1,3 @@
-"""Tests for LAN peer discovery.
-
-The parse/registry logic is tested deterministically with a fake Zeroconf (no
-network). A real end-to-end mDNS test runs too, but skips where the sandbox or
-OS blocks multicast.
-"""
-
 from __future__ import annotations
 
 import socket
@@ -16,7 +9,6 @@ from zeroconf import ServiceInfo
 from ecc import P256, keys
 from ecc.vault import discovery as disco
 
-
 def _service_info(name: str, kp: keys.KeyPair, port: int = 9999) -> ServiceInfo:
     short = keys.fingerprint(kp.public)[:12]
     return ServiceInfo(
@@ -26,7 +18,6 @@ def _service_info(name: str, kp: keys.KeyPair, port: int = 9999) -> ServiceInfo:
         port=port,
         properties=disco.txt_properties(name, kp),
     )
-
 
 def test_peer_from_service_info_roundtrip():
     kp = keys.generate_keypair(P256)
@@ -40,17 +31,15 @@ def test_peer_from_service_info_roundtrip():
     assert peer.public_key() == kp.public
     assert peer.fingerprint == keys.fingerprint(kp.public)
 
-
 def test_peer_from_incomplete_info_is_none():
     info = ServiceInfo(
         disco.SERVICE_TYPE,
         f"bad.{disco.SERVICE_TYPE}",
         addresses=[socket.inet_aton("127.0.0.1")],
         port=9999,
-        properties={b"name": b"x"},  # missing curve/pub
+        properties={b"name": b"x"},
     )
     assert disco.peer_from_service_info(info) is None
-
 
 class _FakeZC:
     def __init__(self, info):
@@ -58,7 +47,6 @@ class _FakeZC:
 
     def get_service_info(self, type_, name, timeout=3000):
         return self._info
-
 
 def test_registry_add_and_remove():
     kp = keys.generate_keypair(P256)
@@ -73,17 +61,14 @@ def test_registry_add_and_remove():
     reg.remove_service(zc, disco.SERVICE_TYPE, info.name)
     assert reg.peers() == []
 
-
 def test_registry_excludes_own_advertisement():
     kp = keys.generate_keypair(P256)
     info = _service_info("me", kp)
     reg = disco.PeerRegistry(own_service_name=info.name)
     reg.add_service(_FakeZC(info), disco.SERVICE_TYPE, info.name)
-    assert reg.peers() == []  # our own service is filtered out
-
+    assert reg.peers() == []
 
 def test_real_discovery_roundtrip():
-    """Advertise from one Discovery and find it from another (real mDNS)."""
     alice = keys.generate_keypair(P256)
     bob = keys.generate_keypair(P256)
     a = disco.Discovery("alice", alice, port=9001)

@@ -1,43 +1,20 @@
-"""Byte <-> integer / point encoding (SEC1).
-
-Serialization helpers shared by key handling and the vault envelope. Points
-are encoded per SEC1:
-
-    0x00                      point at infinity
-    0x04 || X || Y            uncompressed  (1 + 2*size bytes)
-    0x02/0x03 || X            compressed    (1 + size bytes); prefix gives y parity
-
-where ``size`` is the field element byte length. Scalars (private keys,
-shared-secret coordinates) are fixed-width big-endian integers.
-"""
-
 from __future__ import annotations
 
 from .curve import Curve, Point
 
-
 def field_size(curve: Curve) -> int:
-    """Byte length of a field element on ``curve``."""
     return (curve.p.bit_length() + 7) // 8
 
-
 def order_size(curve: Curve) -> int:
-    """Byte length of a scalar modulo the base-point order ``n``."""
     return (curve.n.bit_length() + 7) // 8
 
-
 def int_to_bytes(value: int, length: int) -> bytes:
-    """Big-endian encode a non-negative integer to exactly ``length`` bytes."""
     return value.to_bytes(length, "big")
 
-
 def int_from_bytes(data: bytes) -> int:
-    """Decode big-endian bytes to an integer."""
     return int.from_bytes(data, "big")
 
-
 def point_to_bytes(point: Point, *, compressed: bool = False) -> bytes:
-    """Encode an elliptic-curve point per SEC1."""
     if point.is_infinity:
         return b"\x00"
     size = field_size(point.curve)
@@ -47,9 +24,7 @@ def point_to_bytes(point: Point, *, compressed: bool = False) -> bytes:
         return prefix + x
     return b"\x04" + x + int_to_bytes(point.y, size)
 
-
 def point_from_bytes(curve: Curve, data: bytes) -> Point:
-    """Decode a SEC1-encoded point on ``curve``."""
     if not data:
         raise ValueError("empty point encoding")
     size = field_size(curve)

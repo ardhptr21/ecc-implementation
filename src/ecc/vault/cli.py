@@ -1,10 +1,3 @@
-"""Command-line interface for ecc-vault (Typer).
-
-Running ``ecc-vault`` with no subcommand launches the Textual TUI. Every
-subcommand drives the same core (`envelope`, `keyring`) so the CLI and TUI
-share one implementation.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,9 +23,6 @@ app.add_typer(keys_app, name="keys")
 console = Console()
 err = Console(stderr=True)
 
-
-# --- shared helpers ------------------------------------------------------
-
 @app.callback(invoke_without_command=True)
 def _main(
     ctx: typer.Context,
@@ -44,18 +34,14 @@ def _main(
     if ctx.invoked_subcommand is None:
         _launch_tui(ctx.obj)
 
-
 def _ring(ctx: typer.Context) -> kr.Keyring:
     return ctx.obj
-
 
 def _fail(message: str) -> None:
     err.print(f"[bold red]error:[/] {message}")
     raise typer.Exit(code=1)
 
-
 def _load_identity(ring: kr.Keyring, name: str) -> keys.KeyPair:
-    """Load an identity, prompting for a passphrase if it is protected."""
     try:
         return ring.load_identity(name)
     except kr.LockedIdentityError:
@@ -67,22 +53,17 @@ def _load_identity(ring: kr.Keyring, name: str) -> keys.KeyPair:
     except kr.KeyringError as exc:
         _fail(str(exc))
 
-
 def _label(ring: kr.Keyring, fingerprint: str) -> str:
     name = ring.name_for_fingerprint(fingerprint)
     short = fingerprint[:16]
     return f"{name} ({short}...)" if name else f"unknown ({short}...)"
 
-
 def _launch_tui(ring: kr.Keyring) -> None:
     try:
         from .tui import run as run_tui
-    except Exception as exc:  # pragma: no cover - TUI optional at runtime
+    except Exception as exc:
         _fail(f"could not start the TUI: {exc}\nUse 'ecc-vault --help' for commands.")
     run_tui(ring)
-
-
-# --- identity / keys commands -------------------------------------------
 
 @app.command()
 def keygen(
@@ -93,7 +74,6 @@ def keygen(
         False, "--encrypt", help="Protect the private key with a passphrase."
     ),
 ) -> None:
-    """Generate a new identity (private + public key pair)."""
     ring = _ring(ctx)
     try:
         crv = get_curve(curve)
@@ -111,10 +91,8 @@ def keygen(
     if info.encrypted:
         console.print("  [yellow]private key is passphrase-protected[/]")
 
-
 @keys_app.command("list")
 def keys_list(ctx: typer.Context) -> None:
-    """List identities and contacts in the keyring."""
     ring = _ring(ctx)
     idents = ring.list_identities()
     contacts = ring.list_contacts()
@@ -136,21 +114,17 @@ def keys_list(ctx: typer.Context) -> None:
         ctable.add_row(c.name, c.curve.name, c.fingerprint[:24] + "...")
     console.print(ctable)
 
-
 @keys_app.command("export")
 def keys_export(
     ctx: typer.Context,
     name: str = typer.Argument(..., help="Identity or contact name."),
 ) -> None:
-    """Print a contact's or identity's shareable public key string."""
     ring = _ring(ctx)
     try:
         public = ring.resolve_public(name)
     except kr.KeyringError as exc:
         _fail(str(exc))
-    # Raw, unwrapped line so it can be piped/copied without corruption.
     typer.echo(kr.encode_public(public))
-
 
 @keys_app.command("import")
 def keys_import(
@@ -159,7 +133,6 @@ def keys_import(
     public: Optional[str] = typer.Argument(None, help="Portable public key string."),
     file: Optional[Path] = typer.Option(None, "--file", help="Read the key string from a file."),
 ) -> None:
-    """Import a contact's public key."""
     ring = _ring(ctx)
     text = public
     if file is not None:
@@ -172,9 +145,6 @@ def keys_import(
         _fail(str(exc))
     console.print(f"[green]imported contact[/] [bold]{contact.name}[/]  {contact.fingerprint[:24]}...")
 
-
-# --- encryption commands -------------------------------------------------
-
 @app.command()
 def encrypt(
     ctx: typer.Context,
@@ -185,7 +155,6 @@ def encrypt(
     sign: Optional[str] = typer.Option(None, "--sign", help="Identity to sign with."),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
 ) -> None:
-    """Encrypt a file to one or more recipients (optionally signed)."""
     ring = _ring(ctx)
     if not recipient:
         _fail("at least one -r/--recipient is required")
@@ -216,7 +185,6 @@ def encrypt(
     if signer:
         console.print(f"  signed by: {sign}")
 
-
 @app.command()
 def decrypt(
     ctx: typer.Context,
@@ -226,7 +194,6 @@ def decrypt(
     ),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
 ) -> None:
-    """Decrypt a .ecc file and verify its signature if present."""
     ring = _ring(ctx)
     if not file.exists():
         _fail(f"no such file: {file}")
@@ -262,13 +229,11 @@ def decrypt(
     out.write_bytes(plaintext)
     console.print(f"[green]decrypted[/] {file} -> [bold]{out}[/]")
 
-
 @app.command()
 def inspect(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="The .ecc file to inspect."),
 ) -> None:
-    """Show an envelope's metadata without decrypting it."""
     ring = _ring(ctx)
     if not file.exists():
         _fail(f"no such file: {file}")
@@ -288,9 +253,6 @@ def inspect(
     else:
         console.print("  signature: none")
 
-
-# --- detached document signing ------------------------------------------
-
 @app.command()
 def sign(
     ctx: typer.Context,
@@ -298,7 +260,6 @@ def sign(
     identity: str = typer.Option(..., "-i", "--identity", help="Signing identity."),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Signature file (default: <file>.sig)."),
 ) -> None:
-    """Create a detached ECDSA signature for a document."""
     ring = _ring(ctx)
     if not file.exists():
         _fail(f"no such file: {file}")
@@ -314,14 +275,12 @@ def sign(
     out.write_text(json.dumps(record, indent=2))
     console.print(f"[green]signed[/] {file} -> [bold]{out}[/] (by {identity})")
 
-
 @app.command()
 def verify(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="The signed document."),
     signature: Optional[Path] = typer.Option(None, "-s", "--signature", help="Signature file (default: <file>.sig)."),
 ) -> None:
-    """Verify a detached ECDSA signature."""
     ring = _ring(ctx)
     sig_path = signature or file.with_name(file.name + ".sig")
     if not file.exists():
@@ -340,9 +299,7 @@ def verify(
         err.print(f"[bold red]signature INVALID[/] - {file}")
         raise typer.Exit(code=1)
 
-
 def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys.KeyPair]:
-    """Resolve the identity to use, registering a profile on first run."""
     if identity:
         return identity, _load_identity(ring, identity)
     idents = ring.list_identities()
@@ -359,7 +316,6 @@ def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys
         return name, _load_identity(ring, name)
     _fail("multiple identities — choose one with --as NAME")
 
-
 @app.command()
 def discover(
     ctx: typer.Context,
@@ -367,7 +323,6 @@ def discover(
     port: int = typer.Option(9999, "--port", help="Port to advertise."),
     identity: Optional[str] = typer.Option(None, "--as", help="Identity to advertise as."),
 ) -> None:
-    """List ecc-vault peers currently on the network."""
     import time
 
     from .discovery import Discovery
@@ -400,7 +355,6 @@ def discover(
         table.add_row(p.name, p.address, str(p.port), status)
     console.print(table)
 
-
 @app.command()
 def drop(
     ctx: typer.Context,
@@ -410,20 +364,16 @@ def drop(
     ),
     identity: Optional[str] = typer.Option(None, "--as", help="Identity to use."),
 ) -> None:
-    """Send and receive files with peers on the network (auto-discovered)."""
     ring = _ring(ctx)
     name, kp = _pick_identity(ring, identity)
     try:
         from .drop_tui import run as run_drop
-    except Exception as exc:  # pragma: no cover - UI import guard
+    except Exception as exc:
         _fail(f"could not start the drop UI: {exc}")
     run_drop(ring, kp, name, host="0.0.0.0", port=port, received_dir=directory)
 
-
 def run() -> None:
-    """Console-script entry point."""
     app()
-
 
 if __name__ == "__main__":
     run()

@@ -1,13 +1,3 @@
-"""Textual TUI for ecc-vault.
-
-Two panes: the keyring (identities + contacts) on the left, the current
-directory's files on the right. A crypto-inspector log along the bottom shows
-the result of each action and the internals of any ``.ecc`` envelope.
-
-Keybindings: g generate identity, i import contact, x export public key,
-e encrypt, d decrypt, enter inspect, r refresh, q quit.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -37,11 +27,7 @@ from . import keyring as kr
 _ECC_SUFFIX = ".ecc"
 _CURVE_CHOICES = [name for name in CURVES if name != "toy"]
 
-
-# --- modal screens -------------------------------------------------------
-
 class GenerateIdentityModal(ModalScreen[tuple | None]):
-    """Collect a name, curve and optional passphrase for a new identity."""
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -70,9 +56,7 @@ class GenerateIdentityModal(ModalScreen[tuple | None]):
             return
         self.dismiss((name, curve, passphrase))
 
-
 class ImportContactModal(ModalScreen[tuple | None]):
-    """Collect a name and a portable public key string."""
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -94,9 +78,7 @@ class ImportContactModal(ModalScreen[tuple | None]):
             return
         self.dismiss((name, key))
 
-
 class EncryptModal(ModalScreen[tuple | None]):
-    """Choose recipients (multi-select) and an optional signer."""
 
     def __init__(self, recipients: list[str], signers: list[str]) -> None:
         super().__init__()
@@ -131,7 +113,6 @@ class EncryptModal(ModalScreen[tuple | None]):
             return
         self.dismiss((chosen, None if signer == "__none__" else signer))
 
-
 class PassphraseModal(ModalScreen[str | None]):
     def __init__(self, name: str) -> None:
         super().__init__()
@@ -151,9 +132,7 @@ class PassphraseModal(ModalScreen[str | None]):
         else:
             self.dismiss(self.query_one("#pass", Input).value)
 
-
 class TextModal(ModalScreen[None]):
-    """Show a block of read-only text (e.g. an exported public key)."""
 
     def __init__(self, title: str, body: str) -> None:
         super().__init__()
@@ -168,9 +147,6 @@ class TextModal(ModalScreen[None]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None)
-
-
-# --- main app ------------------------------------------------------------
 
 class VaultApp(App[None]):
     CSS = """
@@ -225,8 +201,6 @@ class VaultApp(App[None]):
         self.sub_title = str(self.workdir)
         self._refresh()
         self.log_line("[dim]Ready. g: generate  i: import  e: encrypt  d: decrypt  enter: inspect[/dim]")
-
-    # --- helpers ---------------------------------------------------------
 
     def log_line(self, text: str) -> None:
         self.query_one("#log", RichLog).write(text)
@@ -283,7 +257,6 @@ class VaultApp(App[None]):
         return str(row[1])
 
     def _with_identity(self, name: str, then) -> None:
-        """Load an identity, pushing a passphrase modal if it is locked."""
         try:
             then(self.ring.load_identity(name))
             return
@@ -299,8 +272,6 @@ class VaultApp(App[None]):
                 self.log_line("[red]wrong passphrase[/red]")
 
         self.push_screen(PassphraseModal(name), cb)
-
-    # --- actions ---------------------------------------------------------
 
     def action_refresh(self) -> None:
         self._refresh()
@@ -452,7 +423,5 @@ class VaultApp(App[None]):
         else:
             self.log_line("    signature: none")
 
-
 def run(ring: kr.Keyring, workdir: Path | None = None) -> None:
-    """Launch the TUI."""
     VaultApp(ring, workdir=workdir).run()

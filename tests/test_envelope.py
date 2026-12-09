@@ -1,5 +1,3 @@
-"""Tests for the hybrid ECIES envelope and .ecc format."""
-
 from __future__ import annotations
 
 import pytest
@@ -7,13 +5,11 @@ import pytest
 from ecc import P256, secp256k1, keys
 from ecc.vault import envelope
 
-
 def test_single_recipient_roundtrip():
     bob = keys.generate_keypair(P256)
     msg = b"the launch codes are 0000"
     blob = envelope.encrypt(P256, msg, [bob.public])
     assert envelope.decrypt(blob, bob) == msg
-
 
 @pytest.mark.parametrize("curve", [P256, secp256k1])
 def test_multi_recipient_each_can_decrypt(curve):
@@ -26,14 +22,12 @@ def test_multi_recipient_each_can_decrypt(curve):
     assert envelope.decrypt(blob, bob) == msg
     assert envelope.decrypt(blob, carol) == msg
 
-
 def test_non_recipient_cannot_decrypt():
     bob = keys.generate_keypair(P256)
     eve = keys.generate_keypair(P256)
     blob = envelope.encrypt(P256, b"secret", [bob.public])
     with pytest.raises(envelope.NotARecipientError):
         envelope.decrypt(blob, eve)
-
 
 def test_signed_envelope_verifies():
     alice = keys.generate_keypair(P256)
@@ -42,9 +36,7 @@ def test_signed_envelope_verifies():
     valid, signer_pub = envelope.verify_signature(blob)
     assert valid
     assert keys.fingerprint(signer_pub) == keys.fingerprint(alice.public)
-    # and it still decrypts
     assert envelope.decrypt(blob, bob) == b"signed content"
-
 
 def test_unsigned_envelope_reports_no_signature():
     bob = keys.generate_keypair(P256)
@@ -52,14 +44,12 @@ def test_unsigned_envelope_reports_no_signature():
     valid, signer_pub = envelope.verify_signature(blob)
     assert valid is False and signer_pub is None
 
-
 def test_tampered_body_fails_decryption():
     bob = keys.generate_keypair(P256)
     blob = bytearray(envelope.encrypt(P256, b"important", [bob.public]))
-    blob[-1] ^= 0x01  # flip a byte in the body ciphertext
+    blob[-1] ^= 0x01
     with pytest.raises(envelope.DecryptionError):
         envelope.decrypt(bytes(blob), bob)
-
 
 def test_tampered_signed_body_fails_verification():
     alice = keys.generate_keypair(P256)
@@ -68,7 +58,6 @@ def test_tampered_signed_body_fails_verification():
     blob[-1] ^= 0x01
     valid, _ = envelope.verify_signature(bytes(blob))
     assert not valid
-
 
 def test_inspect_summary():
     alice = keys.generate_keypair(P256)
@@ -86,7 +75,6 @@ def test_inspect_summary():
     assert info.signature_valid is True
     assert info.signer_fingerprint == keys.fingerprint(alice.public)
     assert info.body_size > 0
-
 
 def test_bad_magic_rejected():
     with pytest.raises(envelope.FormatError):

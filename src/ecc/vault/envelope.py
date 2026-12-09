@@ -1,23 +1,3 @@
-"""Hybrid ECIES encryption and the ``.ecc`` envelope format.
-
-Encryption uses the multi-recipient "age/PGP" pattern:
-
-  1. A random 32-byte Data Encryption Key (DEK) encrypts the file body once
-     with AES-256-GCM.
-  2. For each recipient, the DEK is wrapped with a Key Encryption Key (KEK)
-     derived from an *ephemeral* ECDH exchange with that recipient's public
-     key, run through HKDF-SHA256.
-  3. The sender may optionally ECDSA-sign the envelope for authenticity.
-
-On-disk layout::
-
-    MAGIC(9) | header_len(4, big-endian) | header(JSON, utf-8) | body(AES-GCM ct)
-
-All binary fields inside the JSON header are hex-encoded. The ECDSA signature
-covers the canonical header (with the ``signature`` field removed) concatenated
-with the body ciphertext, so it authenticates both the metadata and the data.
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,26 +15,20 @@ MAGIC = b"ECCVAULT1"
 VERSION = 1
 HKDF_INFO = b"ecc-vault v1 key-wrap"
 
-
 class VaultError(Exception):
-    """Base class for envelope errors."""
-
+    pass
 
 class FormatError(VaultError):
-    """The data is not a well-formed .ecc envelope."""
-
+    pass
 
 class NotARecipientError(VaultError):
-    """The given identity is not among the envelope's recipients."""
-
+    pass
 
 class DecryptionError(VaultError):
-    """Authenticated decryption failed (wrong key or tampered data)."""
-
+    pass
 
 @dataclass(frozen=True)
 class Inspection:
-    """Human-readable summary of an envelope (no private key required)."""
 
     curve: str
     version: int
@@ -64,14 +38,9 @@ class Inspection:
     signer_fingerprint: str | None
     signature_valid: bool | None
 
-
-# --- helpers -------------------------------------------------------------
-
 def _canonical(header: dict) -> bytes:
-    """Deterministic JSON bytes of a header with the signature removed."""
     stripped = {k: v for k, v in header.items() if k != "signature"}
     return json.dumps(stripped, sort_keys=True, separators=(",", ":")).encode()
-
 
 def _serialize(header: dict, body: bytes) -> bytes:
     header_bytes = json.dumps(header, separators=(",", ":")).encode()
@@ -81,7 +50,6 @@ def _serialize(header: dict, body: bytes) -> bytes:
         + header_bytes
         + body
     )
-
 
 def _parse(blob: bytes) -> tuple[dict, bytes]:
     if blob[: len(MAGIC)] != MAGIC:
@@ -101,19 +69,12 @@ def _parse(blob: bytes) -> tuple[dict, bytes]:
         raise FormatError(f"invalid header JSON: {exc}") from exc
     return header, body
 
-
-# --- public API ----------------------------------------------------------
-
 def encrypt(
     curve: Curve,
     plaintext: bytes,
     recipients: list[Point],
     signer: keys.KeyPair | None = None,
 ) -> bytes:
-    """Encrypt ``plaintext`` to one or more recipient public keys.
-
-    If ``signer`` is given, the envelope is ECDSA-signed by that key pair.
-    """
     if not recipients:
         raise VaultError("at least one recipient is required")
 
@@ -158,13 +119,7 @@ def encrypt(
 
     return _serialize(header, body_ct)
 
-
 def decrypt(blob: bytes, identity: keys.KeyPair) -> bytes:
-    """Decrypt an envelope with ``identity``'s key pair.
-
-    Raises ``NotARecipientError`` if the identity is not a recipient, or
-    ``DecryptionError`` if authentication fails.
-    """
     header, body_ct = _parse(blob)
     curve = get_curve(header["curve"])
     my_fp = keys.fingerprint(identity.public)
@@ -186,14 +141,7 @@ def decrypt(blob: bytes, identity: keys.KeyPair) -> bytes:
     except InvalidTag as exc:
         raise DecryptionError("authentication failed (wrong key or tampered)") from exc
 
-
 def verify_signature(blob: bytes) -> tuple[bool, Point | None]:
-    """Verify the envelope's ECDSA signature, if present.
-
-    Returns ``(valid, signer_public)``. ``(False, None)`` when unsigned.
-    The signer's public key is embedded in the envelope; the caller decides
-    whether that key is trusted (by matching its fingerprint against a keyring).
-    """
     header, body_ct = _parse(blob)
     sig = header.get("signature")
     if sig is None:
@@ -204,9 +152,7 @@ def verify_signature(blob: bytes) -> tuple[bool, Point | None]:
     valid = ecdsa.verify(signer_public, signed_data, (sig["r"], sig["s"]))
     return valid, signer_public
 
-
 def inspect(blob: bytes) -> Inspection:
-    """Summarize an envelope without needing any private key."""
     header, body_ct = _parse(blob)
     sig = header.get("signature")
     signed = sig is not None

@@ -1,15 +1,3 @@
-"""Encrypted file transfer over the LAN ("drop").
-
-A Snapdrop-style flow: pick a peer discovered on the network and send a file to
-it. The file is encrypted to the peer's public key with the existing hybrid
-ECIES envelope (and signed by the sender), then streamed over TCP. The receiver
-decrypts it with its private key, verifies the signature, and saves it.
-
-Wire format: a single length-prefixed frame carrying the ``.ecc`` envelope,
-then a small JSON acknowledgement back. The filename travels *inside* the
-encrypted payload, so it is confidential too.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,19 +10,14 @@ from .. import keys
 from ..curve import Point
 from . import envelope
 
-
 async def read_frame(reader: asyncio.StreamReader) -> bytes:
-    """Read one length-prefixed frame (4-byte big-endian length + body)."""
     header = await reader.readexactly(4)
     length = int.from_bytes(header, "big")
     return await reader.readexactly(length)
 
-
 async def write_frame(writer: asyncio.StreamWriter, data: bytes) -> None:
-    """Write one length-prefixed frame."""
     writer.write(len(data).to_bytes(4, "big") + data)
     await writer.drain()
-
 
 @dataclass
 class ReceivedFile:
@@ -44,23 +27,18 @@ class ReceivedFile:
     sender_fingerprint: str | None
     signature_valid: bool | None
 
-
 def _pack(filename: str, content: bytes) -> bytes:
     name = filename.encode()
     return len(name).to_bytes(2, "big") + name + content
-
 
 def _unpack(payload: bytes) -> tuple[str, bytes]:
     n = int.from_bytes(payload[:2], "big")
     name = payload[2 : 2 + n].decode()
     return name, payload[2 + n :]
 
-
 def _safe_name(name: str) -> str:
-    """Strip any directory components to prevent path traversal."""
     base = os.path.basename(name.replace("\\", "/"))
     return base or "received.bin"
-
 
 def _unique_path(path: Path) -> Path:
     if not path.exists():
@@ -73,7 +51,6 @@ def _unique_path(path: Path) -> Path:
             return candidate
         i += 1
 
-
 async def send_file(
     host: str,
     port: int,
@@ -81,10 +58,6 @@ async def send_file(
     peer_public: Point,
     path: Path,
 ) -> dict:
-    """Encrypt ``path`` to ``peer_public`` and send it to ``host:port``.
-
-    Returns the peer's acknowledgement, e.g. ``{"ok": True, "saved": "file"}``.
-    """
     path = Path(path)
     payload = _pack(path.name, path.read_bytes())
     blob = envelope.encrypt(peer_public.curve, payload, [peer_public], signer=identity)
@@ -100,13 +73,11 @@ async def send_file(
         except OSError:
             pass
 
-
 async def _ack(writer: asyncio.StreamWriter, obj: dict) -> None:
     try:
         await write_frame(writer, json.dumps(obj).encode())
     except OSError:
         pass
-
 
 async def handle_incoming(
     reader: asyncio.StreamReader,
@@ -114,7 +85,6 @@ async def handle_incoming(
     identity: keys.KeyPair,
     received_dir: Path,
 ) -> ReceivedFile | None:
-    """Receive one file on an accepted connection; save it and return info."""
     try:
         blob = await read_frame(reader)
     except (asyncio.IncompleteReadError, OSError):
@@ -145,7 +115,6 @@ async def handle_incoming(
         signature_valid=valid if signer_pub else None,
     )
 
-
 async def serve(
     host: str,
     port: int,
@@ -153,7 +122,6 @@ async def serve(
     received_dir: Path,
     on_received,
 ) -> asyncio.base_events.Server:
-    """Start a receiver server. ``on_received`` is called per saved file."""
 
     async def _client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:

@@ -1,5 +1,3 @@
-"""End-to-end tests for the drop TUI over loopback."""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,14 +9,12 @@ from ecc.vault import drop
 from ecc.vault import keyring as kr
 from ecc.vault.drop_tui import DropApp
 
-
 def _free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
     return port
-
 
 class _FakeDiscovery:
     def __init__(self, peers):
@@ -33,7 +29,6 @@ class _FakeDiscovery:
     def peers(self):
         return list(self._peers)
 
-
 def _peer(name, kp, port):
     return disco.Peer(
         name=name,
@@ -42,7 +37,6 @@ def _peer(name, kp, port):
         curve="P-256",
         public_hex=keys.public_key_to_bytes(kp.public, compressed=True).hex(),
     )
-
 
 def test_drop_tui_receives_file(tmp_path):
     ring = kr.Keyring(home=tmp_path / "kr")
@@ -81,7 +75,6 @@ def test_drop_tui_receives_file(tmp_path):
             assert (recv_dir / "hello.txt").read_bytes() == b"hi bob"
 
     asyncio.run(asyncio.wait_for(go(), timeout=20))
-
 
 def test_drop_tui_sends_file(tmp_path):
     ring = kr.Keyring(home=tmp_path / "kr")

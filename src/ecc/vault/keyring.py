@@ -1,18 +1,3 @@
-"""On-disk keyring: identities (private keys) and contacts (public keys).
-
-Layout under the keyring directory::
-
-    <home>/identities/<name>.key    private identity (JSON)
-    <home>/contacts/<name>.pub      contact public key (JSON)
-
-Private identities may be passphrase-protected: the private scalar is sealed
-with AES-256-GCM under a key derived from the passphrase via scrypt.
-
-Public keys are shared as a portable one-line string::
-
-    eccvault1:<curve>:<sec1-compressed-hex>
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,14 +17,11 @@ from ..curves import get_curve
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**14, 8, 1
 
-
 class KeyringError(Exception):
-    """Base class for keyring errors."""
-
+    pass
 
 class LockedIdentityError(KeyringError):
-    """A passphrase is required (or was wrong) to unlock a private identity."""
-
+    pass
 
 @dataclass(frozen=True)
 class Contact:
@@ -51,7 +33,6 @@ class Contact:
     def fingerprint(self) -> str:
         return keys.fingerprint(self.public)
 
-
 @dataclass(frozen=True)
 class IdentityInfo:
     name: str
@@ -59,12 +40,9 @@ class IdentityInfo:
     fingerprint: str
     encrypted: bool
 
-
 def default_home() -> Path:
-    """Default keyring directory (``$ECC_VAULT_HOME`` or ``~/.ecc-vault``)."""
     env = os.environ.get("ECC_VAULT_HOME")
     return Path(env) if env else Path.home() / ".ecc-vault"
-
 
 def _check_name(name: str) -> None:
     if not _NAME_RE.match(name):
@@ -72,26 +50,17 @@ def _check_name(name: str) -> None:
             f"invalid name {name!r}: use letters, digits, '.', '_' or '-'"
         )
 
-
-# --- portable public key encoding ---------------------------------------
-
 def encode_public(public: Point) -> str:
-    """Portable one-line encoding of a public key."""
     hexkey = keys.public_key_to_bytes(public, compressed=True).hex()
     return f"eccvault1:{public.curve.name}:{hexkey}"
 
-
 def decode_public(text: str) -> Point:
-    """Parse a portable public key string produced by :func:`encode_public`."""
-    parts = "".join(text.split()).split(":")  # tolerate wrapped/whitespace paste
+    parts = "".join(text.split()).split(":")
     if len(parts) != 3 or parts[0] != "eccvault1":
         raise KeyringError("not a valid eccvault1 public key string")
     _, curve_name, hexkey = parts
     curve = get_curve(curve_name)
     return keys.public_key_from_bytes(curve, bytes.fromhex(hexkey))
-
-
-# --- passphrase sealing --------------------------------------------------
 
 def _seal_private(private_bytes: bytes, passphrase: str) -> dict:
     salt = sym.random_bytes(sym.SALT_SIZE)
@@ -109,7 +78,6 @@ def _seal_private(private_bytes: bytes, passphrase: str) -> dict:
         "ct": ct.hex(),
     }
 
-
 def _open_private(sealed: dict, passphrase: str) -> bytes:
     salt = bytes.fromhex(sealed["salt"])
     key = Scrypt(
@@ -120,9 +88,6 @@ def _open_private(sealed: dict, passphrase: str) -> bytes:
     except InvalidTag as exc:
         raise LockedIdentityError("wrong passphrase") from exc
 
-
-# --- the keyring ---------------------------------------------------------
-
 class Keyring:
     def __init__(self, home: Path | None = None) -> None:
         self.home = Path(home) if home is not None else default_home()
@@ -130,8 +95,6 @@ class Keyring:
         self.contacts_dir = self.home / "contacts"
         self.identities_dir.mkdir(parents=True, exist_ok=True)
         self.contacts_dir.mkdir(parents=True, exist_ok=True)
-
-    # identities ----------------------------------------------------------
 
     def _identity_path(self, name: str) -> Path:
         _check_name(name)
@@ -196,8 +159,6 @@ class Keyring:
         curve = get_curve(record["curve"])
         return keys.public_key_from_bytes(curve, bytes.fromhex(record["public"]))
 
-    # contacts ------------------------------------------------------------
-
     def _contact_path(self, name: str) -> Path:
         _check_name(name)
         return self.contacts_dir / f"{name}.pub"
@@ -234,10 +195,7 @@ class Keyring:
         public = keys.public_key_from_bytes(curve, bytes.fromhex(record["public"]))
         return Contact(record["name"], curve, public)
 
-    # resolution ----------------------------------------------------------
-
     def resolve_public(self, name: str) -> Point:
-        """Resolve ``name`` to a public key: a contact, or an own identity."""
         if self._contact_path(name).exists():
             return self.get_contact(name).public
         if self._identity_path(name).exists():
@@ -247,14 +205,12 @@ class Keyring:
     def find_identity_for_fingerprints(
         self, fingerprints: list[str]
     ) -> str | None:
-        """Return the name of an identity whose fingerprint is in the list."""
         for info in self.list_identities():
             if info.fingerprint in fingerprints:
                 return info.name
         return None
 
     def name_for_fingerprint(self, fingerprint: str) -> str | None:
-        """Friendly name for a fingerprint across identities and contacts."""
         for info in self.list_identities():
             if info.fingerprint == fingerprint:
                 return info.name

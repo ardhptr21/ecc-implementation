@@ -1,14 +1,3 @@
-"""ecc - an educational elliptic-curve cryptography implementation.
-
-Modules:
-    field   - prime-field (modular) arithmetic helpers
-    curve   - Curve + Point classes and group operations
-    curves  - standard domain parameters (secp256k1, P-256, a toy curve)
-    keys    - key-pair generation            (to implement)
-    ecdh    - Diffie-Hellman key agreement   (to implement)
-    ecdsa   - digital signatures             (to implement)
-"""
-
 from __future__ import annotations
 
 from .curve import Curve, Point
@@ -34,13 +23,10 @@ __all__ = [
 
 __version__ = "0.1.0"
 
-
 def main() -> None:
-    """Entry point: launch the ecc-vault CLI / TUI."""
     from .vault.cli import run
 
     run()
-
 
 if __name__ == "__main__":
     main()
