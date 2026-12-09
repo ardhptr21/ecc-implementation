@@ -1,0 +1,79 @@
+name: Build binaries
+
+# Builds a standalone, self-contained ecc-vault binary for Windows, Linux and
+# macOS. Artifacts are attached to every run; pushing a version tag (e.g. v1.0.0)
+# also publishes them to a GitHub Release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: ecc-vault-linux-x86_64
+            binary: ecc-vault
+          - os: windows-latest
+            asset: ecc-vault-windows-x86_64.exe
+            binary: ecc-vault.exe
+          - os: macos-latest
+            asset: ecc-vault-macos-arm64
+            binary: ecc-vault
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python
+        run: uv python install 3.14
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run tests
+        run: uv run pytest -q
+
+      - name: Build standalone binary
+        run: uv run --with pyinstaller pyinstaller packaging/ecc-vault.spec --noconfirm --distpath dist
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "dist/${{ matrix.binary }}" "out/${{ matrix.asset }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: out/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

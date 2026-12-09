@@ -33,6 +33,32 @@ Default curve: **NIST P-256** (also supports secp256k1).
 uv sync
 ```
 
+## Standalone binary (no Python needed)
+
+For running or sharing without installing Python/uv, ecc-vault builds into a
+single self-contained executable per OS.
+
+- **Download:** grab the binary for your OS from the repo's **Releases** page
+  (`ecc-vault-windows-x86_64.exe`, `ecc-vault-linux-x86_64`, or
+  `ecc-vault-macos-arm64`), then run it directly — e.g. `./ecc-vault --help`.
+- **Build it yourself:**
+
+  ```powershell
+  uv run --with pyinstaller pyinstaller packaging/ecc-vault.spec --noconfirm
+  ```
+
+  The binary lands in `dist/` (`dist/ecc-vault.exe` on Windows).
+
+Binaries are built automatically by GitHub Actions
+([`.github/workflows/build.yml`](.github/workflows/build.yml)) for Windows,
+Linux and macOS on every push to `main`; pushing a version tag also publishes a
+Release:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
 ## CLI quickstart
 
 ```powershell
