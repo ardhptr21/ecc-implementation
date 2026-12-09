@@ -65,7 +65,7 @@ def _launch_tui(ring: kr.Keyring) -> None:
         _fail(f"could not start the TUI: {exc}\nUse 'ecc-vault --help' for commands.")
     run_tui(ring)
 
-@app.command()
+@app.command(help="Generate a new identity (private + public key pair).")
 def keygen(
     ctx: typer.Context,
     name: str = typer.Argument(..., help="Name for the new identity."),
@@ -91,7 +91,7 @@ def keygen(
     if info.encrypted:
         console.print("  [yellow]private key is passphrase-protected[/]")
 
-@keys_app.command("list")
+@keys_app.command("list", help="List identities and contacts in the keyring.")
 def keys_list(ctx: typer.Context) -> None:
     ring = _ring(ctx)
     idents = ring.list_identities()
@@ -114,7 +114,7 @@ def keys_list(ctx: typer.Context) -> None:
         ctable.add_row(c.name, c.curve.name, c.fingerprint[:24] + "...")
     console.print(ctable)
 
-@keys_app.command("export")
+@keys_app.command("export", help="Print a contact's or identity's shareable public key string.")
 def keys_export(
     ctx: typer.Context,
     name: str = typer.Argument(..., help="Identity or contact name."),
@@ -126,7 +126,7 @@ def keys_export(
         _fail(str(exc))
     typer.echo(kr.encode_public(public))
 
-@keys_app.command("import")
+@keys_app.command("import", help="Import a contact's public key.")
 def keys_import(
     ctx: typer.Context,
     name: str = typer.Argument(..., help="Name to file the contact under."),
@@ -145,7 +145,7 @@ def keys_import(
         _fail(str(exc))
     console.print(f"[green]imported contact[/] [bold]{contact.name}[/]  {contact.fingerprint[:24]}...")
 
-@app.command()
+@app.command(help="Encrypt a file to one or more recipients (optionally signed).")
 def encrypt(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="File to encrypt."),
@@ -185,7 +185,7 @@ def encrypt(
     if signer:
         console.print(f"  signed by: {sign}")
 
-@app.command()
+@app.command(help="Decrypt a .ecc file and verify its signature if present.")
 def decrypt(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="The .ecc file to decrypt."),
@@ -229,7 +229,7 @@ def decrypt(
     out.write_bytes(plaintext)
     console.print(f"[green]decrypted[/] {file} -> [bold]{out}[/]")
 
-@app.command()
+@app.command(help="Show an envelope's metadata without decrypting it.")
 def inspect(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="The .ecc file to inspect."),
@@ -253,7 +253,7 @@ def inspect(
     else:
         console.print("  signature: none")
 
-@app.command()
+@app.command(help="Create a detached ECDSA signature for a document.")
 def sign(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="File to sign."),
@@ -275,7 +275,7 @@ def sign(
     out.write_text(json.dumps(record, indent=2))
     console.print(f"[green]signed[/] {file} -> [bold]{out}[/] (by {identity})")
 
-@app.command()
+@app.command(help="Verify a detached ECDSA signature.")
 def verify(
     ctx: typer.Context,
     file: Path = typer.Argument(..., help="The signed document."),
@@ -316,7 +316,7 @@ def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys
         return name, _load_identity(ring, name)
     _fail("multiple identities — choose one with --as NAME")
 
-@app.command()
+@app.command(help="List ecc-vault peers currently on the network.")
 def discover(
     ctx: typer.Context,
     seconds: float = typer.Option(5.0, "--seconds", help="How long to scan."),
@@ -355,7 +355,7 @@ def discover(
         table.add_row(p.name, p.address, str(p.port), status)
     console.print(table)
 
-@app.command()
+@app.command(help="Send and receive files with peers on the network (auto-discovered).")
 def drop(
     ctx: typer.Context,
     port: int = typer.Option(9999, "--port", help="TCP port to receive on."),
