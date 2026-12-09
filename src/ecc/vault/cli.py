@@ -341,6 +341,95 @@ def verify(
         raise typer.Exit(code=1)
 
 
+def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys.KeyPair]:
+    """Resolve the identity to use, registering a profile on first run."""
+    if identity:
+        return identity, _load_identity(ring, identity)
+    idents = ring.list_identities()
+    if len(idents) == 1:
+        return idents[0].name, _load_identity(ring, idents[0].name)
+    if not idents:
+        console.print("[bold]Welcome![/] No profile yet — let's register one.")
+        name = typer.prompt("choose a display name")
+        try:
+            ring.create_identity(name, get_curve("P-256"))
+        except kr.KeyringError as exc:
+            _fail(str(exc))
+        console.print(f"[green]registered profile[/] [bold]{name}[/]")
+        return name, _load_identity(ring, name)
+    _fail("multiple identities — choose one with --as NAME")
+
+
+@app.command()
+def chat(
+    ctx: typer.Context,
+    peer: Optional[str] = typer.Argument(
+        None, help="Host/IP to dial directly (omit to auto-discover peers)."
+    ),
+    listen: bool = typer.Option(False, "--listen", help="Wait for a direct incoming peer."),
+    port: int = typer.Option(9999, "--port", help="TCP port."),
+    identity: Optional[str] = typer.Option(None, "--as", help="Identity to chat as."),
+) -> None:
+    """End-to-end encrypted chat. With no host, auto-discovers peers on the LAN."""
+    ring = _ring(ctx)
+    if listen and peer:
+        _fail("use either --listen or a peer host, not both")
+
+    name, kp = _pick_identity(ring, identity)
+    try:
+        from .chat_tui import run as run_chat
+    except Exception as exc:  # pragma: no cover - UI import guard
+        _fail(f"could not start the chat UI: {exc}")
+
+    if peer:
+        run_chat(ring, kp, name, host=peer, port=port)
+    elif listen:
+        run_chat(ring, kp, name, listen=True, host="0.0.0.0", port=port)
+    else:
+        run_chat(ring, kp, name, discover=True, host="0.0.0.0", port=port)
+
+
+@app.command()
+def discover(
+    ctx: typer.Context,
+    seconds: float = typer.Option(5.0, "--seconds", help="How long to scan."),
+    port: int = typer.Option(9999, "--port", help="Port to advertise."),
+    identity: Optional[str] = typer.Option(None, "--as", help="Identity to advertise as."),
+) -> None:
+    """List ecc-vault peers currently on the network."""
+    import time
+
+    from .discovery import Discovery
+
+    ring = _ring(ctx)
+    name, kp = _pick_identity(ring, identity)
+    scan = Discovery(name, kp, port)
+    try:
+        scan.start()
+    except OSError as exc:
+        _fail(f"discovery unavailable: {exc}")
+    console.print(f"scanning for {seconds:g}s (advertising as [bold]{name}[/])...")
+    try:
+        time.sleep(seconds)
+        peers = scan.peers()
+    finally:
+        scan.stop()
+
+    if not peers:
+        console.print("[yellow]no peers found[/]")
+        return
+    table = Table(title="Peers on the network")
+    table.add_column("name", style="bold")
+    table.add_column("address")
+    table.add_column("port")
+    table.add_column("status")
+    for p in peers:
+        known = ring.name_for_fingerprint(p.fingerprint)
+        status = f"verified: {known}" if known else "new"
+        table.add_row(p.name, p.address, str(p.port), status)
+    console.print(table)
+
+
 def run() -> None:
     """Console-script entry point."""
     app()

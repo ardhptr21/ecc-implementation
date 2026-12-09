@@ -75,6 +75,8 @@ uv run ecc-vault keygen dave --encrypt
 | `decrypt FILE.ecc [-i ID]` | decrypt (auto-detects your identity) and check signature |
 | `inspect FILE.ecc` | show envelope metadata without decrypting |
 | `sign -i ID FILE` / `verify FILE` | detached ECDSA signatures |
+| `chat [HOST] [--listen] [--as ID]` | encrypted chat; no host = auto-discover |
+| `discover` | list ecc-vault peers on the network |
 
 ## TUI
 
@@ -92,6 +94,53 @@ Keys: `g` generate identity · `i` import contact · `x` export public key ·
 
 The keyring lives in `$ECC_VAULT_HOME` (default `~/.ecc-vault`), or pass
 `--home DIR`.
+
+## Chat (online, same network)
+
+Two people on the same network can chat with end-to-end encryption, and they
+**find each other automatically** — no IP addresses to type.
+
+```powershell
+# on each machine, just run:
+uv run ecc-vault chat
+```
+
+The first run asks you to register a profile (a name + key pair). After that,
+`chat` opens a **lobby** that lists everyone else running ecc-vault on the
+network (via mDNS/zeroconf, like AirDrop). Pick a peer and it connects; if they
+pick you first, you drop straight into the chat. Each peer shows as *verified*
+(fingerprint matches a known contact) or *new*.
+
+Just want to see who's online?
+
+```powershell
+uv run ecc-vault discover
+```
+
+Manual connection still works if you'd rather not use discovery:
+
+```powershell
+uv run ecc-vault chat --listen          # one side waits
+uv run ecc-vault chat 192.168.1.42      # other side dials the IP
+```
+
+How it works:
+
+- **Discovery:** each instance advertises an `_eccvault._tcp` mDNS service
+  carrying its name, port and public key, and browses for others. Peers appear
+  in the lobby without any manual configuration.
+- **Key agreement:** each side sends its identity public key; the session key
+  is derived by *static* ECDH — `HKDF(ECDH(my_private, peer_public))`. No key
+  material crosses the wire, only public keys.
+- **Messages:** every message is ECDSA-signed by the sender, then encrypted
+  with AES-256-GCM under the session key. The receiver shows a live `✓`/`✗`
+  signature check on each line.
+- **Anti-MITM:** the inspector pane shows both fingerprints and the session-key
+  fingerprint — confirm they match on both screens (out-of-band) to rule out a
+  man-in-the-middle, exactly as Signal/SSH do.
+- **Demo:** type `/forge <message>` to send a deliberately corrupted signature
+  and watch the receiver flag it `✗ FORGED` — the encryption still succeeds, but
+  the ECDSA layer catches the forgery.
 
 ## The `.ecc` envelope
 
@@ -122,7 +171,10 @@ src/ecc/
     envelope.py   hybrid ECIES + .ecc format
     keyring.py    on-disk identities and contacts
     cli.py        Typer CLI
-    tui.py        Textual TUI
+    tui.py        Textual TUI (vault)
+    chat.py       encrypted chat protocol (asyncio)
+    chat_tui.py   Textual chat UI + discovery lobby
+    discovery.py  LAN peer discovery (mDNS/zeroconf)
 tests/            unit tests + cross-validation against `cryptography`
 ```
 
@@ -146,6 +198,9 @@ This is a learning implementation, not production crypto:
   small-subgroup attacks beyond on-curve checks.
 - ECDSA uses a random nonce (not RFC 6979 deterministic); nonce reuse or bias
   would leak the private key.
+- Chat uses static ECDH, so there is **no forward secrecy** (a leaked identity
+  key exposes past sessions); authentication relies on out-of-band fingerprint
+  verification. Ephemeral/authenticated ECDH would be the natural next step.
 
 For protecting real data, use a vetted library. For *understanding how ECC
 works*, that's exactly the point here.
