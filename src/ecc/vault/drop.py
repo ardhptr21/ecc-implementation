@@ -57,14 +57,23 @@ async def send_file(
     identity: keys.KeyPair,
     peer_public: Point,
     path: Path,
+    *,
+    log=None,
 ) -> dict:
+    emit = log or (lambda *_: None)
     path = Path(path)
-    payload = _pack(path.name, path.read_bytes())
-    blob = envelope.encrypt(peer_public.curve, payload, [peer_public], signer=identity)
+    data = path.read_bytes()
+    emit(f"packing {path.name} ({len(data)} bytes), then encrypting to the peer")
+    payload = _pack(path.name, data)
+    blob = envelope.encrypt(
+        peer_public.curve, payload, [peer_public], signer=identity, log=log
+    )
 
+    emit(f"opening TCP connection to {host}:{port}")
     reader, writer = await asyncio.open_connection(host, port)
     try:
         await write_frame(writer, blob)
+        emit(f"sent {len(blob)} bytes of ciphertext; awaiting ack")
         return json.loads(await read_frame(reader))
     finally:
         writer.close()
@@ -84,27 +93,38 @@ async def handle_incoming(
     writer: asyncio.StreamWriter,
     identity: keys.KeyPair,
     received_dir: Path,
+    *,
+    log=None,
 ) -> ReceivedFile | None:
+    emit = log or (lambda *_: None)
     try:
         blob = await read_frame(reader)
     except (asyncio.IncompleteReadError, OSError):
         return None
+    emit(f"incoming envelope: {len(blob)} bytes of ciphertext")
 
     try:
-        payload = envelope.decrypt(blob, identity)
+        payload = envelope.decrypt(blob, identity, log=log)
     except envelope.NotARecipientError:
+        emit("rejected: envelope is not addressed to this identity")
         await _ack(writer, {"ok": False, "error": "not addressed to this identity"})
         return None
     except envelope.VaultError as exc:
+        emit(f"rejected: {exc}")
         await _ack(writer, {"ok": False, "error": str(exc)})
         return None
 
     valid, signer_pub = envelope.verify_signature(blob)
+    if signer_pub is not None:
+        emit(f"ECDSA signature check: {'VALID' if valid else 'INVALID'}")
+    else:
+        emit("envelope is unsigned")
     filename, content = _unpack(payload)
     received_dir = Path(received_dir)
     received_dir.mkdir(parents=True, exist_ok=True)
     dest = _unique_path(received_dir / _safe_name(filename))
     dest.write_bytes(content)
+    emit(f"saved as {dest.name}")
     await _ack(writer, {"ok": True, "saved": dest.name})
 
     return ReceivedFile(
@@ -121,11 +141,13 @@ async def serve(
     identity: keys.KeyPair,
     received_dir: Path,
     on_received,
+    *,
+    log=None,
 ) -> asyncio.base_events.Server:
 
     async def _client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            received = await handle_incoming(reader, writer, identity, received_dir)
+            received = await handle_incoming(reader, writer, identity, received_dir, log=log)
         finally:
             writer.close()
         if received is not None:

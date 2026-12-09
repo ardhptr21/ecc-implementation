@@ -8,3 +8,9 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local demo folders and vault material (never commit private keys)
+sample*/
+received/
+*.key
+*.ecc

@@ -132,6 +132,9 @@ class DropApp(App[None]):
     def _log(self, text: str) -> None:
         self._log_widget.write(text)
 
+    def _step(self, text: str) -> None:
+        self._log_widget.write(f"[dim]    {text}[/dim]")
+
     def discovered_peers(self) -> list[disco.Peer]:
         return self._discovery.peers() if self._discovery else []
 
@@ -144,7 +147,8 @@ class DropApp(App[None]):
     async def _start_server(self) -> None:
         try:
             self._server = await drop.serve(
-                self.host, self.port, self.identity, self.received_dir, self._on_received
+                self.host, self.port, self.identity, self.received_dir,
+                self._on_received, log=self._step,
             )
         except OSError as exc:
             self._log(f"[red]cannot receive (port {self.port}): {exc}[/red]")
@@ -194,7 +198,8 @@ class DropApp(App[None]):
         self._log(f"[dim]sending {file.name} to {peer.name}…[/dim]")
         try:
             ack = await drop.send_file(
-                peer.address, peer.port, self.identity, peer.public_key(), file
+                peer.address, peer.port, self.identity, peer.public_key(), file,
+                log=self._step,
             )
         except Exception as exc:
             self._log(f"[red]send to {peer.name} failed: {exc}[/red]")

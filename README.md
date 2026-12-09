@@ -69,6 +69,12 @@ uv run ecc-vault inspect secret.txt.ecc
 uv run ecc-vault decrypt secret.txt.ecc
 ```
 
+Add `-v`/`--verbose` to `encrypt` or `decrypt` to print every step of the process
+— DEK generation, the ephemeral ECDH, HKDF, AES-GCM, and signing/verification —
+which is handy for a demo. The `drop` UI shows the same steps live in its
+transfer log. The matching ECDH shared secret on both sides makes the
+Diffie-Hellman property visible.
+
 Encrypt to several recipients at once, and share public keys between keyrings:
 
 ```powershell

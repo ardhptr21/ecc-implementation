@@ -154,6 +154,9 @@ def encrypt(
     ),
     sign: Optional[str] = typer.Option(None, "--sign", help="Identity to sign with."),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
+    verbose: bool = typer.Option(
+        False, "-v", "--verbose", help="Show each cryptographic step."
+    ),
 ) -> None:
     ring = _ring(ctx)
     if not recipient:
@@ -176,7 +179,8 @@ def encrypt(
         if signer.curve.name != curve.name:
             _fail("signer's curve must match the recipients' curve")
 
-    blob = envelope.encrypt(curve, file.read_bytes(), pubs, signer=signer)
+    stepper = (lambda m: console.print(f"  [dim]{m}[/dim]")) if verbose else None
+    blob = envelope.encrypt(curve, file.read_bytes(), pubs, signer=signer, log=stepper)
     out = output or file.with_name(file.name + ".ecc")
     out.write_bytes(blob)
 
@@ -193,6 +197,9 @@ def decrypt(
         None, "-i", "--identity", help="Identity to decrypt with (auto-detected if omitted)."
     ),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
+    verbose: bool = typer.Option(
+        False, "-v", "--verbose", help="Show each cryptographic step."
+    ),
 ) -> None:
     ring = _ring(ctx)
     if not file.exists():
@@ -212,8 +219,9 @@ def decrypt(
             _fail("no identity in your keyring matches this envelope's recipients")
         kp = _load_identity(ring, name)
 
+    stepper = (lambda m: console.print(f"  [dim]{m}[/dim]")) if verbose else None
     try:
-        plaintext = envelope.decrypt(blob, kp)
+        plaintext = envelope.decrypt(blob, kp, log=stepper)
     except envelope.VaultError as exc:
         _fail(str(exc))
 

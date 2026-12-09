@@ -74,24 +74,41 @@ def encrypt(
     plaintext: bytes,
     recipients: list[Point],
     signer: keys.KeyPair | None = None,
+    *,
+    log=None,
 ) -> bytes:
+    emit = log or (lambda *_: None)
     if not recipients:
         raise VaultError("at least one recipient is required")
 
     dek = sym.random_bytes(sym.KEY_SIZE)
+    emit(f"DEK: fresh {sym.KEY_SIZE * 8}-bit AES data key generated")
     body_nonce, body_ct = sym.aes_gcm_encrypt(dek, plaintext)
+    emit(
+        f"body: AES-256-GCM encrypted {len(plaintext)} -> {len(body_ct)} bytes "
+        f"(nonce {body_nonce[:6].hex()}..)"
+    )
 
     recipient_blocks = []
     for pub in recipients:
+        fp = keys.fingerprint(pub)
+        emit(f"recipient {fp[:16]}..:")
         eph = keys.generate_private_key(curve)
         eph_pub = keys.derive_public_key(curve, eph)
+        emit(
+            f"  ephemeral key E = e*G "
+            f"({codec.point_to_bytes(eph_pub, compressed=True)[:6].hex()}..)"
+        )
         shared = ecdh.shared_secret_bytes(eph, pub)
+        emit(f"  ECDH shared secret x(e*Q) = {shared[:10].hex()}..")
         salt = sym.random_bytes(sym.SALT_SIZE)
         kek = sym.hkdf_sha256(shared, salt, HKDF_INFO)
+        emit(f"  HKDF-SHA256 -> KEK {kek[:8].hex()}.. (salt {salt[:6].hex()}..)")
         wrap_nonce, wrapped = sym.aes_gcm_encrypt(kek, dek)
+        emit("  DEK wrapped with AES-256-GCM under the KEK")
         recipient_blocks.append(
             {
-                "fingerprint": keys.fingerprint(pub),
+                "fingerprint": fp,
                 "ephemeral": codec.point_to_bytes(eph_pub, compressed=True).hex(),
                 "salt": salt.hex(),
                 "wrap_nonce": wrap_nonce.hex(),
@@ -116,28 +133,45 @@ def encrypt(
             "r": r,
             "s": s,
         }
+        emit(
+            "signed with ECDSA over SHA-256(header || ciphertext): "
+            f"r={format(r, 'x')[:8]}.. s={format(s, 'x')[:8]}.."
+        )
 
-    return _serialize(header, body_ct)
+    blob = _serialize(header, body_ct)
+    emit(f"envelope assembled: {len(blob)} bytes total")
+    return blob
 
-def decrypt(blob: bytes, identity: keys.KeyPair) -> bytes:
+def decrypt(blob: bytes, identity: keys.KeyPair, *, log=None) -> bytes:
+    emit = log or (lambda *_: None)
     header, body_ct = _parse(blob)
     curve = get_curve(header["curve"])
     my_fp = keys.fingerprint(identity.public)
+    emit(
+        f"envelope: curve {header['curve']}, {len(header['recipients'])} recipient(s), "
+        f"{'signed' if 'signature' in header else 'unsigned'}"
+    )
 
     block = next(
         (r for r in header["recipients"] if r["fingerprint"] == my_fp), None
     )
     if block is None:
         raise NotARecipientError("this identity is not a recipient of the envelope")
+    emit(f"matched my recipient block ({my_fp[:16]}..)")
 
     eph_pub = codec.point_from_bytes(curve, bytes.fromhex(block["ephemeral"]))
     shared = ecdh.shared_secret_bytes(identity.private, eph_pub)
+    emit(f"ECDH shared secret x(d*E) = {shared[:10].hex()}..  (matches sender)")
     kek = sym.hkdf_sha256(shared, bytes.fromhex(block["salt"]), HKDF_INFO)
+    emit(f"HKDF-SHA256 -> KEK {kek[:8].hex()}..")
     try:
         dek = sym.aes_gcm_decrypt(
             kek, bytes.fromhex(block["wrap_nonce"]), bytes.fromhex(block["wrapped_key"])
         )
-        return sym.aes_gcm_decrypt(dek, bytes.fromhex(header["body_nonce"]), body_ct)
+        emit("DEK unwrapped; decrypting body with AES-256-GCM")
+        plaintext = sym.aes_gcm_decrypt(dek, bytes.fromhex(header["body_nonce"]), body_ct)
+        emit(f"body decrypted: {len(plaintext)} bytes recovered")
+        return plaintext
     except InvalidTag as exc:
         raise DecryptionError("authentication failed (wrong key or tampered)") from exc
 
