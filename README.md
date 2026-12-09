@@ -75,7 +75,7 @@ uv run ecc-vault keygen dave --encrypt
 | `decrypt FILE.ecc [-i ID]` | decrypt (auto-detects your identity) and check signature |
 | `inspect FILE.ecc` | show envelope metadata without decrypting |
 | `sign -i ID FILE` / `verify FILE` | detached ECDSA signatures |
-| `chat [HOST] [--listen] [--as ID]` | encrypted chat; no host = auto-discover |
+| `drop [--dir DIR] [--as ID]` | send/receive files with auto-discovered peers |
 | `discover` | list ecc-vault peers on the network |
 
 ## TUI
@@ -95,52 +95,40 @@ Keys: `g` generate identity · `i` import contact · `x` export public key ·
 The keyring lives in `$ECC_VAULT_HOME` (default `~/.ecc-vault`), or pass
 `--home DIR`.
 
-## Chat (online, same network)
+## Send files over the network (drop)
 
-Two people on the same network can chat with end-to-end encryption, and they
-**find each other automatically** — no IP addresses to type.
+Share files with people on the same network — they are **auto-discovered**, so
+there are no IP addresses to type and no keys to import first. Each file is
+encrypted to the recipient's public key (hybrid ECIES) and signed, so unlike
+plain AirDrop/Snapdrop the transfer is **end-to-end encrypted**.
+
+On each machine:
 
 ```powershell
-# on each machine, just run:
-uv run ecc-vault chat
+uv run ecc-vault drop
 ```
 
-The first run asks you to register a profile (a name + key pair). After that,
-`chat` opens a **lobby** that lists everyone else running ecc-vault on the
-network (via mDNS/zeroconf, like AirDrop). Pick a peer and it connects; if they
-pick you first, you drop straight into the chat. Each peer shows as *verified*
-(fingerprint matches a known contact) or *new*.
+The first run registers your profile. Then you see a live list of peers on the
+network; select one (arrow keys + Enter), pick a file, and it is sent. Incoming
+files are decrypted, signature-checked, and saved to `./received` (change with
+`--dir`). Each received file shows who sent it and a ✓/✗ signature check.
 
-Just want to see who's online?
+The recipient need not be a saved contact — their public key comes from their
+network advertisement. For anything sensitive, confirm the fingerprint, since
+mDNS adverts are not authenticated.
+
+Just want to see who's on the network?
 
 ```powershell
 uv run ecc-vault discover
 ```
 
-Manual connection still works if you'd rather not use discovery:
-
-```powershell
-uv run ecc-vault chat --listen          # one side waits
-uv run ecc-vault chat 192.168.1.42      # other side dials the IP
-```
-
-How it works:
-
-- **Discovery:** each instance advertises an `_eccvault._tcp` mDNS service
-  carrying its name, port and public key, and browses for others. Peers appear
-  in the lobby without any manual configuration.
-- **Key agreement:** each side sends its identity public key; the session key
-  is derived by *static* ECDH — `HKDF(ECDH(my_private, peer_public))`. No key
-  material crosses the wire, only public keys.
-- **Messages:** every message is ECDSA-signed by the sender, then encrypted
-  with AES-256-GCM under the session key. The receiver shows a live `✓`/`✗`
-  signature check on each line.
-- **Anti-MITM:** the inspector pane shows both fingerprints and the session-key
-  fingerprint — confirm they match on both screens (out-of-band) to rule out a
-  man-in-the-middle, exactly as Signal/SSH do.
-- **Demo:** type `/forge <message>` to send a deliberately corrupted signature
-  and watch the receiver flag it `✗ FORGED` — the encryption still succeeds, but
-  the ECDSA layer catches the forgery.
+How discovery works: each instance advertises an `_eccvault._tcp` mDNS service
+carrying its name, port and public key, and browses for others — the same
+mechanism AirDrop/Chromecast use. Because the advertisement includes the public
+key, a discovered peer shows as *verified* (fingerprint matches a known contact)
+or *new* before you send anything. mDNS adverts are not authenticated, so
+fingerprint confirmation still matters — discovery is convenience, not trust.
 
 ## The `.ecc` envelope
 
@@ -172,9 +160,9 @@ src/ecc/
     keyring.py    on-disk identities and contacts
     cli.py        Typer CLI
     tui.py        Textual TUI (vault)
-    chat.py       encrypted chat protocol (asyncio)
-    chat_tui.py   Textual chat UI + discovery lobby
     discovery.py  LAN peer discovery (mDNS/zeroconf)
+    drop.py       encrypted LAN file transfer
+    drop_tui.py   Textual file-drop UI (the Snapdrop-style tool)
 tests/            unit tests + cross-validation against `cryptography`
 ```
 
@@ -198,9 +186,9 @@ This is a learning implementation, not production crypto:
   small-subgroup attacks beyond on-curve checks.
 - ECDSA uses a random nonce (not RFC 6979 deterministic); nonce reuse or bias
   would leak the private key.
-- Chat uses static ECDH, so there is **no forward secrecy** (a leaked identity
-  key exposes past sessions); authentication relies on out-of-band fingerprint
-  verification. Ephemeral/authenticated ECDH would be the natural next step.
+- Peer discovery over mDNS is unauthenticated, so a spoofed advertisement could
+  offer a wrong public key; confirm fingerprints before sending anything
+  sensitive over `drop`.
 
 For protecting real data, use a vetted library. For *understanding how ECC
 works*, that's exactly the point here.

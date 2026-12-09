@@ -361,35 +361,6 @@ def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys
 
 
 @app.command()
-def chat(
-    ctx: typer.Context,
-    peer: Optional[str] = typer.Argument(
-        None, help="Host/IP to dial directly (omit to auto-discover peers)."
-    ),
-    listen: bool = typer.Option(False, "--listen", help="Wait for a direct incoming peer."),
-    port: int = typer.Option(9999, "--port", help="TCP port."),
-    identity: Optional[str] = typer.Option(None, "--as", help="Identity to chat as."),
-) -> None:
-    """End-to-end encrypted chat. With no host, auto-discovers peers on the LAN."""
-    ring = _ring(ctx)
-    if listen and peer:
-        _fail("use either --listen or a peer host, not both")
-
-    name, kp = _pick_identity(ring, identity)
-    try:
-        from .chat_tui import run as run_chat
-    except Exception as exc:  # pragma: no cover - UI import guard
-        _fail(f"could not start the chat UI: {exc}")
-
-    if peer:
-        run_chat(ring, kp, name, host=peer, port=port)
-    elif listen:
-        run_chat(ring, kp, name, listen=True, host="0.0.0.0", port=port)
-    else:
-        run_chat(ring, kp, name, discover=True, host="0.0.0.0", port=port)
-
-
-@app.command()
 def discover(
     ctx: typer.Context,
     seconds: float = typer.Option(5.0, "--seconds", help="How long to scan."),
@@ -428,6 +399,25 @@ def discover(
         status = f"verified: {known}" if known else "new"
         table.add_row(p.name, p.address, str(p.port), status)
     console.print(table)
+
+
+@app.command()
+def drop(
+    ctx: typer.Context,
+    port: int = typer.Option(9999, "--port", help="TCP port to receive on."),
+    directory: Optional[Path] = typer.Option(
+        None, "--dir", help="Where to save received files (default: ./received)."
+    ),
+    identity: Optional[str] = typer.Option(None, "--as", help="Identity to use."),
+) -> None:
+    """Send and receive files with peers on the network (auto-discovered)."""
+    ring = _ring(ctx)
+    name, kp = _pick_identity(ring, identity)
+    try:
+        from .drop_tui import run as run_drop
+    except Exception as exc:  # pragma: no cover - UI import guard
+        _fail(f"could not start the drop UI: {exc}")
+    run_drop(ring, kp, name, host="0.0.0.0", port=port, received_dir=directory)
 
 
 def run() -> None:
