@@ -1,0 +1,27 @@
+[project]
+name = "ecc"
+version = "0.1.0"
+description = "Encrypted file vault built on a from-scratch ECC implementation (ECIES + ECDSA) with a Textual TUI."
+readme = "README.md"
+authors = [
+    { name = "ardhptr21", email = "ardhiputrapradana21@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "cryptography>=51.0.1",
+    "textual>=8.2.8",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+ecc = "ecc.vault.cli:run"
+ecc-vault = "ecc.vault.cli:run"
+
+[build-system]
+requires = ["uv_build>=0.10.7,<0.11.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
