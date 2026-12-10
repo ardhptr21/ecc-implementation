@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from .curve import Curve
 
 secp256k1 = Curve(
@@ -28,7 +26,7 @@ toy = Curve(name="toy", p=17, a=2, b=2, Gx=5, Gy=1, n=19, h=1)
 
 CURVES = {c.name: c for c in (secp256k1, P256, toy)}
 
-def get_curve(name: str) -> Curve:
+def get_curve(name):
     try:
         return CURVES[name]
     except KeyError:

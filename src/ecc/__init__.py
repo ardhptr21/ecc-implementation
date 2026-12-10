@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from .curve import Curve, Point
 from .curves import CURVES, P256, get_curve, secp256k1, toy
 from .field import inverse_mod, is_quadratic_residue, sqrt_mod
@@ -23,7 +21,7 @@ __all__ = [
 
 __version__ = "0.1.0"
 
-def main() -> None:
+def main():
     from .vault.cli import run
 
     run()

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import socket
 import time
 
@@ -9,7 +7,7 @@ from zeroconf import ServiceInfo
 from ecc import P256, keys
 from ecc.vault import discovery as disco
 
-def _service_info(name: str, kp: keys.KeyPair, port: int = 9999) -> ServiceInfo:
+def _service_info(name, kp, port=9999):
     short = keys.fingerprint(kp.public)[:12]
     return ServiceInfo(
         disco.SERVICE_TYPE,

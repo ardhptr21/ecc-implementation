@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from ecc import inverse_mod, secp256k1, toy

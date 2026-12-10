@@ -1,16 +1,16 @@
-from __future__ import annotations
-
-def inverse_mod(k: int, p: int) -> int:
+def inverse_mod(k, p):
     if k % p == 0:
         raise ZeroDivisionError("division by zero (k is a multiple of p)")
     return pow(k % p, -1, p)
 
-def is_quadratic_residue(a: int, p: int) -> bool:
+
+def is_quadratic_residue(a, p):
     if a % p == 0:
         return True
     return pow(a, (p - 1) // 2, p) == 1
 
-def sqrt_mod(a: int, p: int) -> int:
+
+def sqrt_mod(a, p):
     a %= p
     if a == 0:
         return 0

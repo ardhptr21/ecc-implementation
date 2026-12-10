@@ -1,12 +1,10 @@
-from __future__ import annotations
-
 import hashlib
 import secrets
 
-from .curve import Curve, Point
 from .field import inverse_mod
 
-def hash_message(message: bytes, curve: Curve) -> int:
+
+def hash_message(message, curve):
     digest = hashlib.sha256(message).digest()
     z = int.from_bytes(digest, "big")
     excess = z.bit_length() - curve.n.bit_length()
@@ -14,7 +12,8 @@ def hash_message(message: bytes, curve: Curve) -> int:
         z >>= excess
     return z
 
-def sign(curve: Curve, private: int, message: bytes) -> tuple[int, int]:
+
+def sign(curve, private, message):
     n = curve.n
     z = hash_message(message, curve)
     while True:
@@ -28,7 +27,8 @@ def sign(curve: Curve, private: int, message: bytes) -> tuple[int, int]:
             continue
         return (r, s)
 
-def verify(public: Point, message: bytes, signature: tuple[int, int]) -> bool:
+
+def verify(public, message, signature):
     curve = public.curve
     n = curve.n
     r, s = signature

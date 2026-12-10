@@ -1,6 +1,3 @@
-from __future__ import annotations
-
-import asyncio
 from pathlib import Path
 
 from textual.app import App, ComposeResult
@@ -8,19 +5,17 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Label, RichLog, Static
 
-from .. import keys
 from . import discovery as disco
 from . import drop
-from . import keyring as kr
 
-class SendFileModal(ModalScreen[str | None]):
 
-    def __init__(self, peer_name: str) -> None:
+class SendFileModal(ModalScreen):
+    def __init__(self, peer_name):
         super().__init__()
         self._peer_name = peer_name
-        self._files: list[Path] = []
+        self._files = []
 
-    def compose(self) -> ComposeResult:
+    def compose(self):
         with Vertical(id="dialog"):
             yield Label(f"Send a file to {self._peer_name}", classes="title")
             yield Input(placeholder="path to a file", id="path")
@@ -30,7 +25,7 @@ class SendFileModal(ModalScreen[str | None]):
                 yield Button("Send", variant="primary", id="ok")
                 yield Button("Cancel", id="cancel")
 
-    def on_mount(self) -> None:
+    def on_mount(self):
         table = self.query_one("#files", DataTable)
         cwd = Path.cwd()
         table.add_columns(f"files in {cwd}")
@@ -40,15 +35,15 @@ class SendFileModal(ModalScreen[str | None]):
                 self._files.append(path)
         self.query_one("#path", Input).focus()
 
-    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+    def on_data_table_row_selected(self, event):
         if event.cursor_row is not None and event.cursor_row < len(self._files):
             self.query_one("#path", Input).value = str(self._files[event.cursor_row])
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    def on_input_submitted(self, event):
         if event.value.strip():
             self.dismiss(event.value.strip())
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
+    def on_button_pressed(self, event):
         if event.button.id == "cancel":
             self.dismiss(None)
             return
@@ -58,7 +53,8 @@ class SendFileModal(ModalScreen[str | None]):
             return
         self.dismiss(value)
 
-class DropApp(App[None]):
+
+class DropApp(App):
     CSS = """
     #panes { height: 1fr; }
     #peers_pane { width: 1fr; border: round $primary; padding: 0 1; }
@@ -76,30 +72,18 @@ class DropApp(App[None]):
         ("q", "quit", "Quit"),
     ]
 
-    def __init__(
-        self,
-        ring: kr.Keyring,
-        identity: keys.KeyPair,
-        identity_name: str,
-        *,
-        host: str = "0.0.0.0",
-        port: int = 9999,
-        received_dir: Path | None = None,
-        discovery: disco.Discovery | None = None,
-    ) -> None:
+    def __init__(self, me, host="0.0.0.0", port=9999, received_dir=None, discovery=None):
         super().__init__()
-        self.ring = ring
-        self.identity = identity
-        self.identity_name = identity_name
+        self.me = me
         self.host = host
         self.port = port
         self.received_dir = Path(received_dir) if received_dir else Path.cwd() / "received"
         self._discovery = discovery
         self._server = None
-        self._peers: list[disco.Peer] = []
-        self._received: list[drop.ReceivedFile] = []
+        self._peers = []
+        self._received = []
 
-    def compose(self) -> ComposeResult:
+    def compose(self):
         yield Header(show_clock=True)
         with Horizontal(id="panes"):
             with Vertical(id="peers_pane"):
@@ -108,89 +92,83 @@ class DropApp(App[None]):
             with Vertical(id="log_pane"):
                 yield Label("[b]Transfers[/b]")
                 yield RichLog(id="log", markup=True, wrap=True)
-        yield Static("Enter: send a file to selected peer   r: refresh   q: quit", id="hint")
+        yield Static("Enter: send a file to the selected peer   r: refresh   q: quit", id="hint")
         yield Footer()
 
-    def on_mount(self) -> None:
+    def on_mount(self):
         self.title = "ecc-vault drop"
-        self.sub_title = f"as {self.identity_name}"
+        self.sub_title = f"as {self.me.name}"
         self._log_widget = self.query_one("#log", RichLog)
-        self.query_one("#peers", DataTable).add_columns("name", "address", "status")
-        self._log(
-            f"[dim]you are {self.identity_name} "
-            f"({keys.fingerprint(self.identity.public)[:16]}…)[/dim]"
-        )
+        self.query_one("#peers", DataTable).add_columns("name", "address", "fingerprint")
+        self._log(f"[dim]you are {self.me.name} ({self.me.fingerprint[:16]}…)[/dim]")
         self._log(f"[dim]received files are saved to {self.received_dir}[/dim]")
 
         if self._discovery is None:
-            self._discovery = disco.Discovery(self.identity_name, self.identity, self.port)
+            self._discovery = disco.Discovery(self.me.name, self.me.keypair, self.port)
         self.run_worker(self._start_discovery, thread=True, name="disco-start")
         self.run_worker(self._start_server(), name="server")
         self.set_interval(1.5, self._refresh_peers)
         self._refresh_peers()
 
-    def _log(self, text: str) -> None:
+    def _log(self, text):
         self._log_widget.write(text)
 
-    def _step(self, text: str) -> None:
+    def _step(self, text):
         self._log_widget.write(f"[dim]    {text}[/dim]")
 
-    def discovered_peers(self) -> list[disco.Peer]:
+    def discovered_peers(self):
         return self._discovery.peers() if self._discovery else []
 
-    def _start_discovery(self) -> None:
+    def _start_discovery(self):
         try:
             self._discovery.start()
         except Exception as exc:
             self.call_from_thread(self._log, f"[yellow]discovery unavailable: {exc}[/yellow]")
 
-    async def _start_server(self) -> None:
+    async def _start_server(self):
         try:
             self._server = await drop.serve(
-                self.host, self.port, self.identity, self.received_dir,
+                self.host, self.port, self.me.keypair, self.received_dir,
                 self._on_received, log=self._step,
             )
         except OSError as exc:
             self._log(f"[red]cannot receive (port {self.port}): {exc}[/red]")
 
-    def _refresh_peers(self) -> None:
+    def _refresh_peers(self):
         table = self.query_one("#peers", DataTable)
         table.clear()
         self._peers = self.discovered_peers()
         for peer in self._peers:
-            known = self.ring.name_for_fingerprint(peer.fingerprint)
-            status = f"verified: {known}" if known else "new"
-            table.add_row(peer.name, peer.address, status)
+            table.add_row(peer.name, peer.address, peer.fingerprint[:16] + "…")
 
-    def action_refresh(self) -> None:
+    def action_refresh(self):
         self._refresh_peers()
 
-    def _on_received(self, rf: drop.ReceivedFile) -> None:
+    def _on_received(self, rf):
         self._received.append(rf)
         if rf.sender_fingerprint:
-            who = self.ring.name_for_fingerprint(rf.sender_fingerprint) or "unknown"
             sig = "[green]✓[/green]" if rf.signature_valid else "[red]✗[/red]"
-            sender = f"{who} {sig}"
+            sender = f"{rf.sender_fingerprint[:16]}… {sig}"
         else:
-            sender = "unknown (unsigned)"
+            sender = "unsigned"
         self._log(f"[green]received[/green] {rf.filename} ({rf.size} B) from {sender} -> {rf.saved_path}")
 
-    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+    def on_data_table_row_selected(self, event):
         row = event.cursor_row
         if row is None or row >= len(self._peers):
             return
         peer = self._peers[row]
 
-        def cb(path: str | None) -> None:
+        def cb(path):
             if path:
                 self.send_to(peer, path)
 
         self.push_screen(SendFileModal(peer.name), cb)
 
-    def send_to(self, peer: disco.Peer, path: str) -> None:
+    def send_to(self, peer, path):
         self.run_worker(self._send_worker(peer, path), name="send")
 
-    async def _send_worker(self, peer: disco.Peer, path: str) -> None:
+    async def _send_worker(self, peer, path):
         file = Path(path)
         if not file.is_file():
             self._log(f"[red]no such file: {file}[/red]")
@@ -198,7 +176,7 @@ class DropApp(App[None]):
         self._log(f"[dim]sending {file.name} to {peer.name}…[/dim]")
         try:
             ack = await drop.send_file(
-                peer.address, peer.port, self.identity, peer.public_key(), file,
+                peer.address, peer.port, self.me.keypair, peer.public_key(), file,
                 log=self._step,
             )
         except Exception as exc:
@@ -209,7 +187,7 @@ class DropApp(App[None]):
         else:
             self._log(f"[red]{peer.name} rejected the file: {ack.get('error')}[/red]")
 
-    async def on_unmount(self) -> None:
+    async def on_unmount(self):
         if self._discovery is not None:
             discovery = self._discovery
             self._discovery = None
@@ -217,20 +195,6 @@ class DropApp(App[None]):
         if self._server is not None:
             self._server.close()
 
-def run(
-    ring: kr.Keyring,
-    identity: keys.KeyPair,
-    identity_name: str,
-    *,
-    host: str = "0.0.0.0",
-    port: int = 9999,
-    received_dir: Path | None = None,
-) -> None:
-    DropApp(
-        ring,
-        identity,
-        identity_name,
-        host=host,
-        port=port,
-        received_dir=received_dir,
-    ).run()
+
+def run(me, host="0.0.0.0", port=9999, received_dir=None):
+    DropApp(me, host=host, port=port, received_dir=received_dir).run()

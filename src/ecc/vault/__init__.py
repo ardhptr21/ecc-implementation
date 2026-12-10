@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from .envelope import (
     DecryptionError,
     FormatError,

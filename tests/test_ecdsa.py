@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import pytest
 
 from ecc import P256, secp256k1, toy

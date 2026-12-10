@@ -1,7 +1,7 @@
 [project]
 name = "ecc"
 version = "0.1.0"
-description = "Encrypted file vault built on a from-scratch ECC implementation (ECIES + ECDSA) with a Textual TUI."
+description = "Encrypted peer-to-peer LAN file drop built on a from-scratch ECC implementation (ECIES + ECDSA)."
 readme = "README.md"
 authors = [
     { name = "ardhptr21", email = "ardhiputrapradana21@gmail.com" }
@@ -10,7 +10,6 @@ requires-python = ">=3.14"
 dependencies = [
     "cryptography>=51.0.1",
     "textual>=8.2.8",
-    "typer>=0.29.3",
     "zeroconf>=0.154.1",
 ]
 

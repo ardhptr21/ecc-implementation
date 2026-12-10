@@ -1,20 +1,23 @@
-from __future__ import annotations
+from .curve import Point
 
-from .curve import Curve, Point
 
-def field_size(curve: Curve) -> int:
+def field_size(curve):
     return (curve.p.bit_length() + 7) // 8
 
-def order_size(curve: Curve) -> int:
+
+def order_size(curve):
     return (curve.n.bit_length() + 7) // 8
 
-def int_to_bytes(value: int, length: int) -> bytes:
+
+def int_to_bytes(value, length):
     return value.to_bytes(length, "big")
 
-def int_from_bytes(data: bytes) -> int:
+
+def int_from_bytes(data):
     return int.from_bytes(data, "big")
 
-def point_to_bytes(point: Point, *, compressed: bool = False) -> bytes:
+
+def point_to_bytes(point, compressed=False):
     if point.is_infinity:
         return b"\x00"
     size = field_size(point.curve)
@@ -24,7 +27,8 @@ def point_to_bytes(point: Point, *, compressed: bool = False) -> bytes:
         return prefix + x
     return b"\x04" + x + int_to_bytes(point.y, size)
 
-def point_from_bytes(curve: Curve, data: bytes) -> Point:
+
+def point_from_bytes(curve, data):
     if not data:
         raise ValueError("empty point encoding")
     size = field_size(curve)

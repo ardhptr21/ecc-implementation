@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 import json
 import os
@@ -7,17 +5,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import keys
-from ..curve import Point
 from . import envelope
 
-async def read_frame(reader: asyncio.StreamReader) -> bytes:
+
+async def read_frame(reader):
     header = await reader.readexactly(4)
     length = int.from_bytes(header, "big")
     return await reader.readexactly(length)
 
-async def write_frame(writer: asyncio.StreamWriter, data: bytes) -> None:
+
+async def write_frame(writer, data):
     writer.write(len(data).to_bytes(4, "big") + data)
     await writer.drain()
+
 
 @dataclass
 class ReceivedFile:
@@ -27,20 +27,24 @@ class ReceivedFile:
     sender_fingerprint: str | None
     signature_valid: bool | None
 
-def _pack(filename: str, content: bytes) -> bytes:
+
+def _pack(filename, content):
     name = filename.encode()
     return len(name).to_bytes(2, "big") + name + content
 
-def _unpack(payload: bytes) -> tuple[str, bytes]:
+
+def _unpack(payload):
     n = int.from_bytes(payload[:2], "big")
     name = payload[2 : 2 + n].decode()
     return name, payload[2 + n :]
 
-def _safe_name(name: str) -> str:
+
+def _safe_name(name):
     base = os.path.basename(name.replace("\\", "/"))
     return base or "received.bin"
 
-def _unique_path(path: Path) -> Path:
+
+def _unique_path(path):
     if not path.exists():
         return path
     stem, suffix = path.stem, path.suffix
@@ -51,23 +55,14 @@ def _unique_path(path: Path) -> Path:
             return candidate
         i += 1
 
-async def send_file(
-    host: str,
-    port: int,
-    identity: keys.KeyPair,
-    peer_public: Point,
-    path: Path,
-    *,
-    log=None,
-) -> dict:
+
+async def send_file(host, port, identity, peer_public, path, log=None):
     emit = log or (lambda *_: None)
     path = Path(path)
     data = path.read_bytes()
     emit(f"packing {path.name} ({len(data)} bytes), then encrypting to the peer")
     payload = _pack(path.name, data)
-    blob = envelope.encrypt(
-        peer_public.curve, payload, [peer_public], signer=identity, log=log
-    )
+    blob = envelope.encrypt(peer_public.curve, payload, [peer_public], signer=identity, log=log)
 
     emit(f"opening TCP connection to {host}:{port}")
     reader, writer = await asyncio.open_connection(host, port)
@@ -82,20 +77,15 @@ async def send_file(
         except OSError:
             pass
 
-async def _ack(writer: asyncio.StreamWriter, obj: dict) -> None:
+
+async def _ack(writer, obj):
     try:
         await write_frame(writer, json.dumps(obj).encode())
     except OSError:
         pass
 
-async def handle_incoming(
-    reader: asyncio.StreamReader,
-    writer: asyncio.StreamWriter,
-    identity: keys.KeyPair,
-    received_dir: Path,
-    *,
-    log=None,
-) -> ReceivedFile | None:
+
+async def handle_incoming(reader, writer, identity, received_dir, log=None):
     emit = log or (lambda *_: None)
     try:
         blob = await read_frame(reader)
@@ -135,17 +125,9 @@ async def handle_incoming(
         signature_valid=valid if signer_pub else None,
     )
 
-async def serve(
-    host: str,
-    port: int,
-    identity: keys.KeyPair,
-    received_dir: Path,
-    on_received,
-    *,
-    log=None,
-) -> asyncio.base_events.Server:
 
-    async def _client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def serve(host, port, identity, received_dir, on_received, log=None):
+    async def _client(reader, writer):
         try:
             received = await handle_incoming(reader, writer, identity, received_dir, log=log)
         finally:

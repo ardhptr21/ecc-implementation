@@ -1,20 +1,20 @@
-from __future__ import annotations
-
 import asyncio
 import socket
 
 from ecc import P256, keys
 from ecc.vault import discovery as disco
 from ecc.vault import drop
-from ecc.vault import keyring as kr
 from ecc.vault.drop_tui import DropApp
+from ecc.vault.identity import Identity
 
-def _free_port() -> int:
+
+def _free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
     return port
+
 
 class _FakeDiscovery:
     def __init__(self, peers):
@@ -29,6 +29,7 @@ class _FakeDiscovery:
     def peers(self):
         return list(self._peers)
 
+
 def _peer(name, kp, port):
     return disco.Peer(
         name=name,
@@ -38,10 +39,9 @@ def _peer(name, kp, port):
         public_hex=keys.public_key_to_bytes(kp.public, compressed=True).hex(),
     )
 
+
 def test_drop_tui_receives_file(tmp_path):
-    ring = kr.Keyring(home=tmp_path / "kr")
-    ring.create_identity("bob", P256)
-    bob = ring.load_identity("bob")
+    bob = Identity("bob", keys.generate_keypair(P256))
     alice = keys.generate_keypair(P256)
 
     port = _free_port()
@@ -49,7 +49,7 @@ def test_drop_tui_receives_file(tmp_path):
     src = tmp_path / "hello.txt"
     src.write_bytes(b"hi bob")
     app = DropApp(
-        ring, bob, "bob", host="127.0.0.1", port=port,
+        bob, host="127.0.0.1", port=port,
         received_dir=recv_dir, discovery=_FakeDiscovery([]),
     )
 
@@ -58,7 +58,7 @@ def test_drop_tui_receives_file(tmp_path):
             ack = None
             for _ in range(300):
                 try:
-                    ack = await drop.send_file("127.0.0.1", port, alice, bob.public, src)
+                    ack = await drop.send_file("127.0.0.1", port, alice, bob.keypair.public, src)
                     break
                 except (ConnectionRefusedError, OSError):
                     await pilot.pause()
@@ -76,10 +76,9 @@ def test_drop_tui_receives_file(tmp_path):
 
     asyncio.run(asyncio.wait_for(go(), timeout=20))
 
+
 def test_drop_tui_sends_file(tmp_path):
-    ring = kr.Keyring(home=tmp_path / "kr")
-    ring.create_identity("alice", P256)
-    alice = ring.load_identity("alice")
+    alice = Identity("alice", keys.generate_keypair(P256))
     carol = keys.generate_keypair(P256)
 
     carol_port = _free_port()
@@ -89,7 +88,7 @@ def test_drop_tui_sends_file(tmp_path):
     src.write_bytes(b"from alice")
 
     app = DropApp(
-        ring, alice, "alice", host="127.0.0.1", port=self_port,
+        alice, host="127.0.0.1", port=self_port,
         received_dir=tmp_path / "a", discovery=_FakeDiscovery([_peer("carol", carol, carol_port)]),
     )
 

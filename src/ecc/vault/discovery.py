@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import socket
 import threading
 from dataclasses import dataclass
@@ -7,10 +5,10 @@ from dataclasses import dataclass
 from zeroconf import ServiceBrowser, ServiceInfo, ServiceListener, Zeroconf
 
 from .. import keys
-from ..curve import Point
 from ..curves import get_curve
 
 SERVICE_TYPE = "_eccvault._tcp.local."
+
 
 @dataclass(frozen=True)
 class Peer:
@@ -20,14 +18,15 @@ class Peer:
     curve: str
     public_hex: str
 
-    def public_key(self) -> Point:
+    def public_key(self):
         return keys.public_key_from_bytes(get_curve(self.curve), bytes.fromhex(self.public_hex))
 
     @property
-    def fingerprint(self) -> str:
+    def fingerprint(self):
         return keys.fingerprint(self.public_key())
 
-def local_ip() -> str:
+
+def local_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
@@ -37,14 +36,16 @@ def local_ip() -> str:
     finally:
         s.close()
 
-def txt_properties(name: str, identity: keys.KeyPair) -> dict[bytes, bytes]:
+
+def txt_properties(name, identity):
     return {
         b"name": name.encode(),
         b"curve": identity.curve.name.encode(),
         b"pub": keys.public_key_to_bytes(identity.public, compressed=True).hex().encode(),
     }
 
-def peer_from_service_info(info: ServiceInfo) -> Peer | None:
+
+def peer_from_service_info(info):
     addresses = info.parsed_addresses()
     if not addresses:
         return None
@@ -65,14 +66,14 @@ def peer_from_service_info(info: ServiceInfo) -> Peer | None:
     except (UnicodeDecodeError, ValueError):
         return None
 
-class PeerRegistry(ServiceListener):
 
-    def __init__(self, own_service_name: str | None = None) -> None:
-        self._peers: dict[str, Peer] = {}
+class PeerRegistry(ServiceListener):
+    def __init__(self, own_service_name=None):
+        self._peers = {}
         self._lock = threading.Lock()
         self.own_service_name = own_service_name
 
-    def _resolve(self, zc: Zeroconf, type_: str, name: str) -> None:
+    def _resolve(self, zc, type_, name):
         if name == self.own_service_name:
             return
         info = zc.get_service_info(type_, name, timeout=3000)
@@ -83,32 +84,32 @@ class PeerRegistry(ServiceListener):
             with self._lock:
                 self._peers[name] = peer
 
-    def add_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+    def add_service(self, zc, type_, name):
         self._resolve(zc, type_, name)
 
-    def update_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+    def update_service(self, zc, type_, name):
         self._resolve(zc, type_, name)
 
-    def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+    def remove_service(self, zc, type_, name):
         with self._lock:
             self._peers.pop(name, None)
 
-    def peers(self) -> list[Peer]:
+    def peers(self):
         with self._lock:
             return sorted(self._peers.values(), key=lambda p: p.name.lower())
 
-class Discovery:
 
-    def __init__(self, name: str, identity: keys.KeyPair, port: int) -> None:
+class Discovery:
+    def __init__(self, name, identity, port):
         self.name = name
         self.identity = identity
         self.port = port
-        self._zc: Zeroconf | None = None
-        self._browser: ServiceBrowser | None = None
-        self._registry: PeerRegistry | None = None
-        self._info: ServiceInfo | None = None
+        self._zc = None
+        self._browser = None
+        self._registry = None
+        self._info = None
 
-    def start(self) -> None:
+    def start(self):
         short_fp = keys.fingerprint(self.identity.public)[:12]
         instance = f"{self.name}-{short_fp}"
         service_name = f"{instance}.{SERVICE_TYPE}"
@@ -125,10 +126,10 @@ class Discovery:
         self._registry = PeerRegistry(own_service_name=service_name)
         self._browser = ServiceBrowser(self._zc, SERVICE_TYPE, self._registry)
 
-    def peers(self) -> list[Peer]:
+    def peers(self):
         return self._registry.peers() if self._registry else []
 
-    def stop(self) -> None:
+    def stop(self):
         try:
             if self._browser is not None:
                 self._browser.cancel()

@@ -1,387 +1,43 @@
-from __future__ import annotations
-
-import json
+import argparse
 from pathlib import Path
-from typing import Optional
 
-import typer
-from rich.console import Console
-from rich.table import Table
+from . import identity as ident
 
-from .. import codec, ecdsa, keys
-from ..curves import get_curve
-from . import envelope
-from . import keyring as kr
 
-app = typer.Typer(
-    add_completion=False,
-    help="Encrypted file vault built on a from-scratch ECC implementation.",
-)
-keys_app = typer.Typer(help="Manage identities and contacts.")
-app.add_typer(keys_app, name="keys")
+def run():
+    parser = argparse.ArgumentParser(
+        prog="ecc-vault",
+        description="Encrypted peer-to-peer file drop over the local network, "
+        "built on a from-scratch elliptic-curve implementation.",
+    )
+    parser.add_argument(
+        "--name",
+        help="Display name other peers see (default: your login name).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=9999,
+        help="TCP port to receive files on (default: 9999).",
+    )
+    parser.add_argument(
+        "--dir",
+        dest="directory",
+        help="Where to save received files (default: ./received).",
+    )
+    parser.add_argument(
+        "--home",
+        help="Where your identity key is stored (default: ~/.ecc-vault).",
+    )
+    args = parser.parse_args()
 
-console = Console()
-err = Console(stderr=True)
+    me = ident.load_or_create(home=args.home, name=args.name)
+    received_dir = Path(args.directory) if args.directory else Path.cwd() / "received"
 
-@app.callback(invoke_without_command=True)
-def _main(
-    ctx: typer.Context,
-    home: Optional[Path] = typer.Option(
-        None, "--home", help="Keyring directory (default: $ECC_VAULT_HOME or ~/.ecc-vault)."
-    ),
-) -> None:
-    ctx.obj = kr.Keyring(home=home)
-    if ctx.invoked_subcommand is None:
-        _launch_tui(ctx.obj)
+    from .drop_tui import run as run_drop
 
-def _ring(ctx: typer.Context) -> kr.Keyring:
-    return ctx.obj
+    run_drop(me, host="0.0.0.0", port=args.port, received_dir=received_dir)
 
-def _fail(message: str) -> None:
-    err.print(f"[bold red]error:[/] {message}")
-    raise typer.Exit(code=1)
-
-def _load_identity(ring: kr.Keyring, name: str) -> keys.KeyPair:
-    try:
-        return ring.load_identity(name)
-    except kr.LockedIdentityError:
-        passphrase = typer.prompt(f"passphrase for {name!r}", hide_input=True)
-        try:
-            return ring.load_identity(name, passphrase=passphrase)
-        except kr.LockedIdentityError:
-            _fail("wrong passphrase")
-    except kr.KeyringError as exc:
-        _fail(str(exc))
-
-def _label(ring: kr.Keyring, fingerprint: str) -> str:
-    name = ring.name_for_fingerprint(fingerprint)
-    short = fingerprint[:16]
-    return f"{name} ({short}...)" if name else f"unknown ({short}...)"
-
-def _launch_tui(ring: kr.Keyring) -> None:
-    try:
-        from .tui import run as run_tui
-    except Exception as exc:
-        _fail(f"could not start the TUI: {exc}\nUse 'ecc-vault --help' for commands.")
-    run_tui(ring)
-
-@app.command(help="Generate a new identity (private + public key pair).")
-def keygen(
-    ctx: typer.Context,
-    name: str = typer.Argument(..., help="Name for the new identity."),
-    curve: str = typer.Option("P-256", "--curve", help="Curve name."),
-    encrypt: bool = typer.Option(
-        False, "--encrypt", help="Protect the private key with a passphrase."
-    ),
-) -> None:
-    ring = _ring(ctx)
-    try:
-        crv = get_curve(curve)
-    except ValueError as exc:
-        _fail(str(exc))
-    passphrase = None
-    if encrypt:
-        passphrase = typer.prompt("new passphrase", hide_input=True, confirmation_prompt=True)
-    try:
-        info = ring.create_identity(name, crv, passphrase=passphrase)
-    except kr.KeyringError as exc:
-        _fail(str(exc))
-    console.print(f"[green]created identity[/] [bold]{info.name}[/] on {info.curve_name}")
-    console.print(f"  fingerprint: {info.fingerprint}")
-    if info.encrypted:
-        console.print("  [yellow]private key is passphrase-protected[/]")
-
-@keys_app.command("list", help="List identities and contacts in the keyring.")
-def keys_list(ctx: typer.Context) -> None:
-    ring = _ring(ctx)
-    idents = ring.list_identities()
-    contacts = ring.list_contacts()
-
-    table = Table(title="Identities (you hold the private key)")
-    table.add_column("name", style="bold")
-    table.add_column("curve")
-    table.add_column("enc")
-    table.add_column("fingerprint")
-    for i in idents:
-        table.add_row(i.name, i.curve_name, "yes" if i.encrypted else "", i.fingerprint[:24] + "...")
-    console.print(table)
-
-    ctable = Table(title="Contacts (public keys)")
-    ctable.add_column("name", style="bold")
-    ctable.add_column("curve")
-    ctable.add_column("fingerprint")
-    for c in contacts:
-        ctable.add_row(c.name, c.curve.name, c.fingerprint[:24] + "...")
-    console.print(ctable)
-
-@keys_app.command("export", help="Print a contact's or identity's shareable public key string.")
-def keys_export(
-    ctx: typer.Context,
-    name: str = typer.Argument(..., help="Identity or contact name."),
-) -> None:
-    ring = _ring(ctx)
-    try:
-        public = ring.resolve_public(name)
-    except kr.KeyringError as exc:
-        _fail(str(exc))
-    typer.echo(kr.encode_public(public))
-
-@keys_app.command("import", help="Import a contact's public key.")
-def keys_import(
-    ctx: typer.Context,
-    name: str = typer.Argument(..., help="Name to file the contact under."),
-    public: Optional[str] = typer.Argument(None, help="Portable public key string."),
-    file: Optional[Path] = typer.Option(None, "--file", help="Read the key string from a file."),
-) -> None:
-    ring = _ring(ctx)
-    text = public
-    if file is not None:
-        text = file.read_text()
-    if not text:
-        _fail("provide a key string argument or --file")
-    try:
-        contact = ring.import_contact(name, text)
-    except kr.KeyringError as exc:
-        _fail(str(exc))
-    console.print(f"[green]imported contact[/] [bold]{contact.name}[/]  {contact.fingerprint[:24]}...")
-
-@app.command(help="Encrypt a file to one or more recipients (optionally signed).")
-def encrypt(
-    ctx: typer.Context,
-    file: Path = typer.Argument(..., help="File to encrypt."),
-    recipient: Optional[list[str]] = typer.Option(
-        None, "-r", "--recipient", help="Recipient name (repeatable)."
-    ),
-    sign: Optional[str] = typer.Option(None, "--sign", help="Identity to sign with."),
-    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
-    verbose: bool = typer.Option(
-        False, "-v", "--verbose", help="Show each cryptographic step."
-    ),
-) -> None:
-    ring = _ring(ctx)
-    if not recipient:
-        _fail("at least one -r/--recipient is required")
-    if not file.exists():
-        _fail(f"no such file: {file}")
-
-    try:
-        pubs = [ring.resolve_public(r) for r in recipient]
-    except kr.KeyringError as exc:
-        _fail(str(exc))
-
-    curve = pubs[0].curve
-    if any(p.curve.name != curve.name for p in pubs):
-        _fail("all recipients must be on the same curve")
-
-    signer = None
-    if sign:
-        signer = _load_identity(ring, sign)
-        if signer.curve.name != curve.name:
-            _fail("signer's curve must match the recipients' curve")
-
-    stepper = (lambda m: console.print(f"  [dim]{m}[/dim]")) if verbose else None
-    blob = envelope.encrypt(curve, file.read_bytes(), pubs, signer=signer, log=stepper)
-    out = output or file.with_name(file.name + ".ecc")
-    out.write_bytes(blob)
-
-    console.print(f"[green]encrypted[/] {file} -> [bold]{out}[/]")
-    console.print(f"  recipients: {', '.join(recipient)}")
-    if signer:
-        console.print(f"  signed by: {sign}")
-
-@app.command(help="Decrypt a .ecc file and verify its signature if present.")
-def decrypt(
-    ctx: typer.Context,
-    file: Path = typer.Argument(..., help="The .ecc file to decrypt."),
-    identity: Optional[str] = typer.Option(
-        None, "-i", "--identity", help="Identity to decrypt with (auto-detected if omitted)."
-    ),
-    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Output path."),
-    verbose: bool = typer.Option(
-        False, "-v", "--verbose", help="Show each cryptographic step."
-    ),
-) -> None:
-    ring = _ring(ctx)
-    if not file.exists():
-        _fail(f"no such file: {file}")
-    blob = file.read_bytes()
-
-    try:
-        info = envelope.inspect(blob)
-    except envelope.VaultError as exc:
-        _fail(str(exc))
-
-    if identity:
-        kp = _load_identity(ring, identity)
-    else:
-        name = ring.find_identity_for_fingerprints(info.recipient_fingerprints)
-        if not name:
-            _fail("no identity in your keyring matches this envelope's recipients")
-        kp = _load_identity(ring, name)
-
-    stepper = (lambda m: console.print(f"  [dim]{m}[/dim]")) if verbose else None
-    try:
-        plaintext = envelope.decrypt(blob, kp, log=stepper)
-    except envelope.VaultError as exc:
-        _fail(str(exc))
-
-    if info.signed:
-        valid, signer_pub = envelope.verify_signature(blob)
-        label = _label(ring, info.signer_fingerprint or "")
-        if valid:
-            console.print(f"  [green]signature OK[/] - signed by {label}")
-        else:
-            console.print(f"  [bold red]signature INVALID[/] - claimed signer {label}")
-
-    out = output or (file.with_suffix("") if file.suffix == ".ecc" else file.with_name(file.name + ".dec"))
-    out.write_bytes(plaintext)
-    console.print(f"[green]decrypted[/] {file} -> [bold]{out}[/]")
-
-@app.command(help="Show an envelope's metadata without decrypting it.")
-def inspect(
-    ctx: typer.Context,
-    file: Path = typer.Argument(..., help="The .ecc file to inspect."),
-) -> None:
-    ring = _ring(ctx)
-    if not file.exists():
-        _fail(f"no such file: {file}")
-    try:
-        info = envelope.inspect(file.read_bytes())
-    except envelope.VaultError as exc:
-        _fail(str(exc))
-
-    console.print(f"[bold]{file}[/]")
-    console.print(f"  curve: {info.curve}   version: {info.version}   body: {info.body_size} bytes")
-    console.print("  recipients:")
-    for fp in info.recipient_fingerprints:
-        console.print(f"    - {_label(ring, fp)}")
-    if info.signed:
-        status = "[green]valid[/]" if info.signature_valid else "[red]INVALID[/]"
-        console.print(f"  signature: {status}, by {_label(ring, info.signer_fingerprint or '')}")
-    else:
-        console.print("  signature: none")
-
-@app.command(help="Create a detached ECDSA signature for a document.")
-def sign(
-    ctx: typer.Context,
-    file: Path = typer.Argument(..., help="File to sign."),
-    identity: str = typer.Option(..., "-i", "--identity", help="Signing identity."),
-    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Signature file (default: <file>.sig)."),
-) -> None:
-    ring = _ring(ctx)
-    if not file.exists():
-        _fail(f"no such file: {file}")
-    kp = _load_identity(ring, identity)
-    r, s = ecdsa.sign(kp.curve, kp.private, file.read_bytes())
-    record = {
-        "curve": kp.curve.name,
-        "signer_public": codec.point_to_bytes(kp.public, compressed=True).hex(),
-        "r": r,
-        "s": s,
-    }
-    out = output or file.with_name(file.name + ".sig")
-    out.write_text(json.dumps(record, indent=2))
-    console.print(f"[green]signed[/] {file} -> [bold]{out}[/] (by {identity})")
-
-@app.command(help="Verify a detached ECDSA signature.")
-def verify(
-    ctx: typer.Context,
-    file: Path = typer.Argument(..., help="The signed document."),
-    signature: Optional[Path] = typer.Option(None, "-s", "--signature", help="Signature file (default: <file>.sig)."),
-) -> None:
-    ring = _ring(ctx)
-    sig_path = signature or file.with_name(file.name + ".sig")
-    if not file.exists():
-        _fail(f"no such file: {file}")
-    if not sig_path.exists():
-        _fail(f"no such signature file: {sig_path}")
-
-    record = json.loads(sig_path.read_text())
-    curve = get_curve(record["curve"])
-    public = keys.public_key_from_bytes(curve, bytes.fromhex(record["signer_public"]))
-    valid = ecdsa.verify(public, file.read_bytes(), (record["r"], record["s"]))
-    label = _label(ring, keys.fingerprint(public))
-    if valid:
-        console.print(f"[green]signature OK[/] - {file} signed by {label}")
-    else:
-        err.print(f"[bold red]signature INVALID[/] - {file}")
-        raise typer.Exit(code=1)
-
-def _pick_identity(ring: kr.Keyring, identity: Optional[str]) -> tuple[str, keys.KeyPair]:
-    if identity:
-        return identity, _load_identity(ring, identity)
-    idents = ring.list_identities()
-    if len(idents) == 1:
-        return idents[0].name, _load_identity(ring, idents[0].name)
-    if not idents:
-        console.print("[bold]Welcome![/] No profile yet — let's register one.")
-        name = typer.prompt("choose a display name")
-        try:
-            ring.create_identity(name, get_curve("P-256"))
-        except kr.KeyringError as exc:
-            _fail(str(exc))
-        console.print(f"[green]registered profile[/] [bold]{name}[/]")
-        return name, _load_identity(ring, name)
-    _fail("multiple identities — choose one with --as NAME")
-
-@app.command(help="List ecc-vault peers currently on the network.")
-def discover(
-    ctx: typer.Context,
-    seconds: float = typer.Option(5.0, "--seconds", help="How long to scan."),
-    port: int = typer.Option(9999, "--port", help="Port to advertise."),
-    identity: Optional[str] = typer.Option(None, "--as", help="Identity to advertise as."),
-) -> None:
-    import time
-
-    from .discovery import Discovery
-
-    ring = _ring(ctx)
-    name, kp = _pick_identity(ring, identity)
-    scan = Discovery(name, kp, port)
-    try:
-        scan.start()
-    except OSError as exc:
-        _fail(f"discovery unavailable: {exc}")
-    console.print(f"scanning for {seconds:g}s (advertising as [bold]{name}[/])...")
-    try:
-        time.sleep(seconds)
-        peers = scan.peers()
-    finally:
-        scan.stop()
-
-    if not peers:
-        console.print("[yellow]no peers found[/]")
-        return
-    table = Table(title="Peers on the network")
-    table.add_column("name", style="bold")
-    table.add_column("address")
-    table.add_column("port")
-    table.add_column("status")
-    for p in peers:
-        known = ring.name_for_fingerprint(p.fingerprint)
-        status = f"verified: {known}" if known else "new"
-        table.add_row(p.name, p.address, str(p.port), status)
-    console.print(table)
-
-@app.command(help="Send and receive files with peers on the network (auto-discovered).")
-def drop(
-    ctx: typer.Context,
-    port: int = typer.Option(9999, "--port", help="TCP port to receive on."),
-    directory: Optional[Path] = typer.Option(
-        None, "--dir", help="Where to save received files (default: ./received)."
-    ),
-    identity: Optional[str] = typer.Option(None, "--as", help="Identity to use."),
-) -> None:
-    ring = _ring(ctx)
-    name, kp = _pick_identity(ring, identity)
-    try:
-        from .drop_tui import run as run_drop
-    except Exception as exc:
-        _fail(f"could not start the drop UI: {exc}")
-    run_drop(ring, kp, name, host="0.0.0.0", port=port, received_dir=directory)
-
-def run() -> None:
-    app()
 
 if __name__ == "__main__":
     run()

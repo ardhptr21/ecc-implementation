@@ -1,57 +1,55 @@
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 
-from .. import codec, ecdsa, keys
+from .. import codec, ecdh, ecdsa, keys
 from .. import symmetric as sym
-from .. import ecdh
-from ..curve import Curve, Point
 from ..curves import get_curve
 
 MAGIC = b"ECCVAULT1"
 VERSION = 1
 HKDF_INFO = b"ecc-vault v1 key-wrap"
 
+
 class VaultError(Exception):
     pass
+
 
 class FormatError(VaultError):
     pass
 
+
 class NotARecipientError(VaultError):
     pass
+
 
 class DecryptionError(VaultError):
     pass
 
+
 @dataclass(frozen=True)
 class Inspection:
-
     curve: str
     version: int
-    recipient_fingerprints: list[str]
+    recipient_fingerprints: list
     body_size: int
     signed: bool
     signer_fingerprint: str | None
     signature_valid: bool | None
 
-def _canonical(header: dict) -> bytes:
+
+def _canonical(header):
     stripped = {k: v for k, v in header.items() if k != "signature"}
     return json.dumps(stripped, sort_keys=True, separators=(",", ":")).encode()
 
-def _serialize(header: dict, body: bytes) -> bytes:
-    header_bytes = json.dumps(header, separators=(",", ":")).encode()
-    return (
-        MAGIC
-        + len(header_bytes).to_bytes(4, "big")
-        + header_bytes
-        + body
-    )
 
-def _parse(blob: bytes) -> tuple[dict, bytes]:
+def _serialize(header, body):
+    header_bytes = json.dumps(header, separators=(",", ":")).encode()
+    return MAGIC + len(header_bytes).to_bytes(4, "big") + header_bytes + body
+
+
+def _parse(blob):
     if blob[: len(MAGIC)] != MAGIC:
         raise FormatError("not an ecc-vault envelope (bad magic)")
     offset = len(MAGIC)
@@ -69,14 +67,8 @@ def _parse(blob: bytes) -> tuple[dict, bytes]:
         raise FormatError(f"invalid header JSON: {exc}") from exc
     return header, body
 
-def encrypt(
-    curve: Curve,
-    plaintext: bytes,
-    recipients: list[Point],
-    signer: keys.KeyPair | None = None,
-    *,
-    log=None,
-) -> bytes:
+
+def encrypt(curve, plaintext, recipients, signer=None, log=None):
     emit = log or (lambda *_: None)
     if not recipients:
         raise VaultError("at least one recipient is required")
@@ -95,10 +87,7 @@ def encrypt(
         emit(f"recipient {fp[:16]}..:")
         eph = keys.generate_private_key(curve)
         eph_pub = keys.derive_public_key(curve, eph)
-        emit(
-            f"  ephemeral key E = e*G "
-            f"({codec.point_to_bytes(eph_pub, compressed=True)[:6].hex()}..)"
-        )
+        emit(f"  ephemeral key E = e*G ({codec.point_to_bytes(eph_pub, compressed=True)[:6].hex()}..)")
         shared = ecdh.shared_secret_bytes(eph, pub)
         emit(f"  ECDH shared secret x(e*Q) = {shared[:10].hex()}..")
         salt = sym.random_bytes(sym.SALT_SIZE)
@@ -116,7 +105,7 @@ def encrypt(
             }
         )
 
-    header: dict = {
+    header = {
         "version": VERSION,
         "curve": curve.name,
         "body_nonce": body_nonce.hex(),
@@ -127,9 +116,7 @@ def encrypt(
         signed_data = _canonical(header) + body_ct
         r, s = ecdsa.sign(curve, signer.private, signed_data)
         header["signature"] = {
-            "signer_public": codec.point_to_bytes(
-                signer.public, compressed=True
-            ).hex(),
+            "signer_public": codec.point_to_bytes(signer.public, compressed=True).hex(),
             "r": r,
             "s": s,
         }
@@ -142,7 +129,8 @@ def encrypt(
     emit(f"envelope assembled: {len(blob)} bytes total")
     return blob
 
-def decrypt(blob: bytes, identity: keys.KeyPair, *, log=None) -> bytes:
+
+def decrypt(blob, identity, log=None):
     emit = log or (lambda *_: None)
     header, body_ct = _parse(blob)
     curve = get_curve(header["curve"])
@@ -152,9 +140,7 @@ def decrypt(blob: bytes, identity: keys.KeyPair, *, log=None) -> bytes:
         f"{'signed' if 'signature' in header else 'unsigned'}"
     )
 
-    block = next(
-        (r for r in header["recipients"] if r["fingerprint"] == my_fp), None
-    )
+    block = next((r for r in header["recipients"] if r["fingerprint"] == my_fp), None)
     if block is None:
         raise NotARecipientError("this identity is not a recipient of the envelope")
     emit(f"matched my recipient block ({my_fp[:16]}..)")
@@ -175,7 +161,8 @@ def decrypt(blob: bytes, identity: keys.KeyPair, *, log=None) -> bytes:
     except InvalidTag as exc:
         raise DecryptionError("authentication failed (wrong key or tampered)") from exc
 
-def verify_signature(blob: bytes) -> tuple[bool, Point | None]:
+
+def verify_signature(blob):
     header, body_ct = _parse(blob)
     sig = header.get("signature")
     if sig is None:
@@ -186,7 +173,8 @@ def verify_signature(blob: bytes) -> tuple[bool, Point | None]:
     valid = ecdsa.verify(signer_public, signed_data, (sig["r"], sig["s"]))
     return valid, signer_public
 
-def inspect(blob: bytes) -> Inspection:
+
+def inspect(blob):
     header, body_ct = _parse(blob)
     sig = header.get("signature")
     signed = sig is not None
