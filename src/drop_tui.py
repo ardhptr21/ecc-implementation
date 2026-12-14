@@ -146,11 +146,7 @@ class DropApp(App):
 
     def _on_received(self, rf):
         self._received.append(rf)
-        if rf.sender_fingerprint:
-            sig = "[green]✓[/green]" if rf.signature_valid else "[red]✗[/red]"
-            sender = f"{rf.sender_fingerprint[:16]}… {sig}"
-        else:
-            sender = "unsigned"
+        sender = f"{rf.sender_fingerprint[:16]}… [green]✓[/green]"
         self._log(f"[green]received[/green] {rf.filename} ({rf.size} B) from {sender} -> {rf.saved_path}")
 
     def on_data_table_row_selected(self, event):

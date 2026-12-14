@@ -53,8 +53,3 @@ def public_key_from_bytes(curve, data):
 def fingerprint(public):
     raw = codec.point_to_bytes(public, compressed=False)
     return hashlib.sha256(raw).hexdigest()
-
-
-def short_fingerprint(public, groups=4):
-    fp = fingerprint(public)
-    return ":".join(fp[i : i + 4] for i in range(0, groups * 4, 4))
