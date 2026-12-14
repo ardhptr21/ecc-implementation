@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from zeroconf import ServiceBrowser, ServiceInfo, ServiceListener, Zeroconf
 
-from .. import keys
-from ..curves import get_curve
+import keys
+from curves import get_curve
 
 SERVICE_TYPE = "_eccvault._tcp.local."
 

@@ -5,8 +5,8 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Label, RichLog, Static
 
-from . import discovery as disco
-from . import drop
+import discovery as disco
+import drop
 
 
 class SendFileModal(ModalScreen):
@@ -154,6 +154,8 @@ class DropApp(App):
         self._log(f"[green]received[/green] {rf.filename} ({rf.size} B) from {sender} -> {rf.saved_path}")
 
     def on_data_table_row_selected(self, event):
+        if event.data_table.id != "peers":
+            return
         row = event.cursor_row
         if row is None or row >= len(self._peers):
             return

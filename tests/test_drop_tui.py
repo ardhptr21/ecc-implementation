@@ -1,11 +1,12 @@
 import asyncio
 import socket
 
-from ecc import P256, keys
-from ecc.vault import discovery as disco
-from ecc.vault import drop
-from ecc.vault.drop_tui import DropApp
-from ecc.vault.identity import Identity
+import discovery as disco
+import drop
+import keys
+from curves import P256
+from drop_tui import DropApp
+from identity import Identity
 
 
 def _free_port():
@@ -73,6 +74,37 @@ def test_drop_tui_receives_file(tmp_path):
             assert app._received
             assert app._received[0].filename == "hello.txt"
             assert (recv_dir / "hello.txt").read_bytes() == b"hi bob"
+
+    asyncio.run(asyncio.wait_for(go(), timeout=20))
+
+
+def test_selecting_a_file_in_the_modal_does_not_reopen_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.txt").write_bytes(b"a")
+    (tmp_path / "b.txt").write_bytes(b"b")
+
+    alice = Identity("alice", keys.generate_keypair(P256))
+    bob = keys.generate_keypair(P256)
+    app = DropApp(
+        alice, host="127.0.0.1", port=_free_port(),
+        received_dir=tmp_path / "recv", discovery=_FakeDiscovery([_peer("bob", bob, _free_port())]),
+    )
+
+    async def go():
+        async with app.run_test() as pilot:
+            app._refresh_peers()
+            await pilot.pause()
+            app.query_one("#peers").focus()
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert len(app.screen_stack) == 2
+
+            app.screen.query_one("#files").focus()
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert len(app.screen_stack) == 2
 
     asyncio.run(asyncio.wait_for(go(), timeout=20))
 

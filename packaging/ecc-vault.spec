@@ -1,11 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all
+
+src = os.path.join(SPECPATH, "..", "src")
 
 datas = []
 binaries = []
-hiddenimports = []
+hiddenimports = [
+    "cli", "codec", "curve", "curves", "discovery", "drop", "drop_tui",
+    "ecdh", "ecdsa", "envelope", "field", "identity", "keys", "symmetric",
+]
 
 for package in ("textual", "zeroconf", "ifaddr", "rich"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
@@ -13,11 +18,9 @@ for package in ("textual", "zeroconf", "ifaddr", "rich"):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
-hiddenimports += collect_submodules("ecc")
-
 a = Analysis(
     [os.path.join(SPECPATH, "entry.py")],
-    pathex=[],
+    pathex=[src],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

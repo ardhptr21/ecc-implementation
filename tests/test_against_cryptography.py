@@ -7,9 +7,11 @@ from cryptography.hazmat.primitives.asymmetric.utils import (
 )
 from cryptography.exceptions import InvalidSignature
 
-from ecc import P256, secp256k1
-from ecc import ecdh, ecdsa, keys
-from ecc.curve import Curve, Point
+import ecdh
+import ecdsa
+import keys
+from curve import Curve, Point
+from curves import P256, secp256k1
 
 _REF_CURVE = {P256.name: ec.SECP256R1, secp256k1.name: ec.SECP256K1}
 

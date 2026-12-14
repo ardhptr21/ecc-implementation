@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from .field import inverse_mod, sqrt_mod
+from field import inverse_mod, sqrt_mod
 
 
 @dataclass(frozen=True)

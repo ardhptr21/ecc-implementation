@@ -1,7 +1,8 @@
 import pytest
 
-from ecc import P256, secp256k1, keys
-from ecc.vault import envelope
+import envelope
+import keys
+from curves import P256, secp256k1
 
 def test_single_recipient_roundtrip():
     bob = keys.generate_keypair(P256)

@@ -1,7 +1,10 @@
 import asyncio
+import json
 
-from ecc import P256, keys
-from ecc.vault import drop
+import drop
+import envelope
+import keys
+from curves import P256
 
 def test_send_and_receive_file(tmp_path):
     alice = keys.generate_keypair(P256)
@@ -49,6 +52,63 @@ def test_wrong_recipient_is_rejected(tmp_path):
         port = server.sockets[0].getsockname()[1]
 
         ack = await drop.send_file("127.0.0.1", port, alice, carol.public, src)
+        assert ack["ok"] is False
+        await asyncio.sleep(0.05)
+        assert got == []
+        assert not received_dir.exists() or list(received_dir.iterdir()) == []
+
+        server.close()
+        await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
+def test_unsigned_file_is_rejected(tmp_path):
+    bob = keys.generate_keypair(P256)
+    received_dir = tmp_path / "recv"
+
+    async def scenario():
+        got = []
+        server = await drop.serve("127.0.0.1", 0, bob, received_dir, got.append)
+        port = server.sockets[0].getsockname()[1]
+
+        blob = envelope.encrypt(bob.public.curve, drop._pack("x.txt", b"data"), [bob.public])
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await drop.write_frame(writer, blob)
+        ack = json.loads(await drop.read_frame(reader))
+        writer.close()
+
+        assert ack["ok"] is False
+        await asyncio.sleep(0.05)
+        assert got == []
+        assert not received_dir.exists() or list(received_dir.iterdir()) == []
+
+        server.close()
+        await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
+def test_tampered_signature_is_rejected(tmp_path):
+    alice = keys.generate_keypair(P256)
+    bob = keys.generate_keypair(P256)
+    received_dir = tmp_path / "recv"
+
+    async def scenario():
+        got = []
+        server = await drop.serve("127.0.0.1", 0, bob, received_dir, got.append)
+        port = server.sockets[0].getsockname()[1]
+
+        blob = envelope.encrypt(
+            bob.public.curve, drop._pack("x.txt", b"data"), [bob.public], signer=alice
+        )
+        header, body = envelope._parse(blob)
+        header["signature"]["r"] = (header["signature"]["r"] + 1) % P256.n
+        forged = envelope._serialize(header, body)
+
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await drop.write_frame(writer, forged)
+        ack = json.loads(await drop.read_frame(reader))
+        writer.close()
+
         assert ack["ok"] is False
         await asyncio.sleep(0.05)
         assert got == []

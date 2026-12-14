@@ -3,9 +3,12 @@ from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 
-from .. import codec, ecdh, ecdsa, keys
-from .. import symmetric as sym
-from ..curves import get_curve
+import codec
+import ecdh
+import ecdsa
+import keys
+import symmetric as sym
+from curves import get_curve
 
 MAGIC = b"ECCVAULT1"
 VERSION = 1

@@ -1,7 +1,7 @@
 import pytest
 
-from ecc import P256, secp256k1, toy
-from ecc import keys
+import keys
+from curves import P256, secp256k1, toy
 
 @pytest.mark.parametrize("curve", [toy, P256, secp256k1])
 def test_generated_key_in_range_and_on_curve(curve):

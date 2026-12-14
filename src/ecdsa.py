@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 
-from .field import inverse_mod
+from field import inverse_mod
 
 
 def hash_message(message, curve):
@@ -29,6 +29,8 @@ def sign(curve, private, message):
 
 
 def verify(public, message, signature):
+    if public.is_infinity:
+        return False
     curve = public.curve
     n = curve.n
     r, s = signature

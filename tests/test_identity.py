@@ -1,5 +1,5 @@
-from ecc import keys
-from ecc.vault.identity import load_or_create
+import keys
+from identity import load_or_create
 
 
 def test_creates_and_persists_identity(tmp_path):

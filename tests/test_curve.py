@@ -1,7 +1,8 @@
 import pytest
 
-from ecc import inverse_mod, secp256k1, toy
-from ecc.curve import Point
+from curve import Point
+from curves import secp256k1, toy
+from field import inverse_mod
 
 def test_inverse_mod():
     assert (3 * inverse_mod(3, 17)) % 17 == 1

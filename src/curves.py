@@ -1,4 +1,4 @@
-from .curve import Curve
+from curve import Curve
 
 secp256k1 = Curve(
     name="secp256k1",

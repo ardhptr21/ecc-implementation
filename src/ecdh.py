@@ -1,4 +1,4 @@
-from . import codec
+import codec
 
 
 def shared_secret(private, peer_public):

@@ -18,7 +18,7 @@ is **end-to-end encrypted and authenticated**.
 
 ### From-scratch vs. library
 
-All **elliptic-curve math is our own implementation** (`src/ecc/`): field
+All **elliptic-curve math is our own implementation** (`src/`): field
 arithmetic, the group law, key generation, ECDH, and ECDSA. Only the standard
 **non-ECC** primitives — AES-256-GCM, HKDF-SHA256, SHA-256 — use the
 [`cryptography`](https://cryptography.io) library, which the test suite also uses
@@ -125,7 +125,7 @@ the DEK, decrypts the body, and checks the signature.
 ## Project layout
 
 ```
-src/ecc/
+src/
   field.py        modular arithmetic (inverse, sqrt)
   curve.py        Curve + Point, group law, scalar multiplication
   curves.py       secp256k1, P-256, a toy curve
@@ -134,13 +134,12 @@ src/ecc/
   ecdh.py         Diffie-Hellman shared secret
   ecdsa.py        sign / verify
   symmetric.py    AES-GCM, HKDF (cryptography library)
-  vault/
-    envelope.py   hybrid ECIES + wire format
-    identity.py   your on-disk keypair
-    discovery.py  LAN peer discovery (mDNS/zeroconf)
-    drop.py       encrypted LAN file transfer
-    drop_tui.py   the terminal UI
-    cli.py        argument parsing / entry point
+  envelope.py     hybrid ECIES + wire format
+  identity.py     your on-disk keypair
+  discovery.py    LAN peer discovery (mDNS/zeroconf)
+  drop.py         encrypted LAN file transfer
+  drop_tui.py     the terminal UI
+  cli.py          argument parsing / entry point
 tests/            unit tests + cross-validation against `cryptography`
 ```
 

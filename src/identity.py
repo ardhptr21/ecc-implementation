@@ -3,8 +3,8 @@ import json
 import os
 from pathlib import Path
 
-from .. import keys
-from ..curves import P256, get_curve
+import keys
+from curves import P256, get_curve
 
 
 class Identity:

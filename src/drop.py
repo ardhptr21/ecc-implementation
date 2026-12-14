@@ -4,8 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import keys
-from . import envelope
+import envelope
+import keys
 
 
 async def read_frame(reader):
@@ -105,10 +105,16 @@ async def handle_incoming(reader, writer, identity, received_dir, log=None):
         return None
 
     valid, signer_pub = envelope.verify_signature(blob)
-    if signer_pub is not None:
-        emit(f"ECDSA signature check: {'VALID' if valid else 'INVALID'}")
-    else:
-        emit("envelope is unsigned")
+    if signer_pub is None:
+        emit("rejected: the file is not signed")
+        await _ack(writer, {"ok": False, "error": "file is not signed"})
+        return None
+    if not valid:
+        emit("rejected: ECDSA signature is INVALID")
+        await _ack(writer, {"ok": False, "error": "signature verification failed"})
+        return None
+    emit("ECDSA signature check: VALID")
+
     filename, content = _unpack(payload)
     received_dir = Path(received_dir)
     received_dir.mkdir(parents=True, exist_ok=True)
@@ -121,8 +127,8 @@ async def handle_incoming(reader, writer, identity, received_dir, log=None):
         filename=filename,
         saved_path=dest,
         size=len(content),
-        sender_fingerprint=keys.fingerprint(signer_pub) if signer_pub else None,
-        signature_valid=valid if signer_pub else None,
+        sender_fingerprint=keys.fingerprint(signer_pub),
+        signature_valid=True,
     )
 
 

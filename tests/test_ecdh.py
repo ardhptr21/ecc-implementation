@@ -1,7 +1,8 @@
 import pytest
 
-from ecc import P256, secp256k1, toy
-from ecc import ecdh, keys
+import ecdh
+import keys
+from curves import P256, secp256k1, toy
 
 @pytest.mark.parametrize("curve", [toy, P256, secp256k1])
 def test_shared_secret_is_symmetric(curve):

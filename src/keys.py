@@ -2,8 +2,8 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 
-from . import codec
-from .curve import Curve, Point
+import codec
+from curve import Curve, Point
 
 
 @dataclass(frozen=True)
@@ -44,7 +44,10 @@ def public_key_to_bytes(public, compressed=True):
 
 
 def public_key_from_bytes(curve, data):
-    return codec.point_from_bytes(curve, data)
+    point = codec.point_from_bytes(curve, data)
+    if point.is_infinity:
+        raise ValueError("public key cannot be the point at infinity")
+    return point
 
 
 def fingerprint(public):

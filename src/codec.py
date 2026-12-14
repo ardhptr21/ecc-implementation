@@ -1,4 +1,4 @@
-from .curve import Point
+from curve import Point
 
 
 def field_size(curve):

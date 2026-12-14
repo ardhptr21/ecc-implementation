@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from . import identity as ident
+import identity as ident
 
 
 def run():
@@ -34,7 +34,7 @@ def run():
     me = ident.load_or_create(home=args.home, name=args.name)
     received_dir = Path(args.directory) if args.directory else Path.cwd() / "received"
 
-    from .drop_tui import run as run_drop
+    from drop_tui import run as run_drop
 
     run_drop(me, host="0.0.0.0", port=args.port, received_dir=received_dir)
 

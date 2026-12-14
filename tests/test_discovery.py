@@ -4,8 +4,9 @@ import time
 import pytest
 from zeroconf import ServiceInfo
 
-from ecc import P256, keys
-from ecc.vault import discovery as disco
+import discovery as disco
+import keys
+from curves import P256
 
 def _service_info(name, kp, port=9999):
     short = keys.fingerprint(kp.public)[:12]
