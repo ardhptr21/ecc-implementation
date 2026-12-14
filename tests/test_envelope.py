@@ -58,26 +58,9 @@ def test_tampered_signed_body_fails_verification():
     valid, _ = envelope.verify_signature(bytes(blob))
     assert not valid
 
-def test_inspect_summary():
-    alice = keys.generate_keypair(P256)
-    bob = keys.generate_keypair(P256)
-    carol = keys.generate_keypair(P256)
-    blob = envelope.encrypt(P256, b"hello world", [bob.public, carol.public], signer=alice)
-    info = envelope.inspect(blob)
-    assert info.curve == "P-256"
-    assert len(info.recipient_fingerprints) == 2
-    assert set(info.recipient_fingerprints) == {
-        keys.fingerprint(bob.public),
-        keys.fingerprint(carol.public),
-    }
-    assert info.signed is True
-    assert info.signature_valid is True
-    assert info.signer_fingerprint == keys.fingerprint(alice.public)
-    assert info.body_size > 0
-
 def test_bad_magic_rejected():
     with pytest.raises(envelope.FormatError):
-        envelope.inspect(b"not an envelope at all")
+        envelope.verify_signature(b"not an envelope at all")
 
 @pytest.mark.parametrize(
     "header",

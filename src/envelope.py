@@ -1,5 +1,4 @@
 import json
-from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 
@@ -29,17 +28,6 @@ class NotARecipientError(VaultError):
 
 class DecryptionError(VaultError):
     pass
-
-
-@dataclass(frozen=True)
-class Inspection:
-    curve: str
-    version: int
-    recipient_fingerprints: list
-    body_size: int
-    signed: bool
-    signer_fingerprint: str | None
-    signature_valid: bool | None
 
 
 def _canonical(header):
@@ -190,25 +178,3 @@ def verify_signature(blob):
     signed_data = _canonical(header) + body_ct
     valid = ecdsa.verify(signer_public, signed_data, (r, s))
     return valid, signer_public
-
-
-def inspect(blob):
-    header, body_ct = _parse(blob)
-    sig = header.get("signature")
-    signed = sig is not None
-    signer_fp = None
-    sig_valid = None
-    if signed:
-        valid, signer_public = verify_signature(blob)
-        sig_valid = valid
-        if signer_public is not None:
-            signer_fp = keys.fingerprint(signer_public)
-    return Inspection(
-        curve=header["curve"],
-        version=header.get("version", 0),
-        recipient_fingerprints=[r["fingerprint"] for r in header["recipients"]],
-        body_size=len(body_ct),
-        signed=signed,
-        signer_fingerprint=signer_fp,
-        signature_valid=sig_valid,
-    )
