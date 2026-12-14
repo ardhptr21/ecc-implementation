@@ -8,9 +8,14 @@ import envelope
 import keys
 
 
+MAX_FRAME_SIZE = 1 << 30
+
+
 async def read_frame(reader):
     header = await reader.readexactly(4)
     length = int.from_bytes(header, "big")
+    if length > MAX_FRAME_SIZE:
+        raise ValueError(f"frame too large: {length} bytes")
     return await reader.readexactly(length)
 
 
@@ -35,7 +40,7 @@ def _pack(filename, content):
 
 def _unpack(payload):
     n = int.from_bytes(payload[:2], "big")
-    name = payload[2 : 2 + n].decode()
+    name = payload[2 : 2 + n].decode("utf-8", "replace")
     return name, payload[2 + n :]
 
 
@@ -89,12 +94,13 @@ async def handle_incoming(reader, writer, identity, received_dir, log=None):
     emit = log or (lambda *_: None)
     try:
         blob = await read_frame(reader)
-    except (asyncio.IncompleteReadError, OSError):
+    except (asyncio.IncompleteReadError, OSError, ValueError):
         return None
     emit(f"incoming envelope: {len(blob)} bytes of ciphertext")
 
     try:
         payload = envelope.decrypt(blob, identity, log=log)
+        valid, signer_pub = envelope.verify_signature(blob)
     except envelope.NotARecipientError:
         emit("rejected: envelope is not addressed to this identity")
         await _ack(writer, {"ok": False, "error": "not addressed to this identity"})
@@ -104,7 +110,6 @@ async def handle_incoming(reader, writer, identity, received_dir, log=None):
         await _ack(writer, {"ok": False, "error": str(exc)})
         return None
 
-    valid, signer_pub = envelope.verify_signature(blob)
     if signer_pub is None:
         emit("rejected: the file is not signed")
         await _ack(writer, {"ok": False, "error": "file is not signed"})

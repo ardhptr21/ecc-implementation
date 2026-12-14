@@ -119,6 +119,52 @@ def test_tampered_signature_is_rejected(tmp_path):
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=10))
 
+def test_malformed_envelope_is_rejected(tmp_path):
+    bob = keys.generate_keypair(P256)
+    received_dir = tmp_path / "recv"
+
+    async def scenario():
+        got = []
+        server = await drop.serve("127.0.0.1", 0, bob, received_dir, got.append)
+        port = server.sockets[0].getsockname()[1]
+
+        blob = envelope.MAGIC + len(b"{}").to_bytes(4, "big") + b"{}"
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        await drop.write_frame(writer, blob)
+        ack = json.loads(await drop.read_frame(reader))
+        writer.close()
+
+        assert ack["ok"] is False
+        await asyncio.sleep(0.05)
+        assert got == []
+        assert not received_dir.exists() or list(received_dir.iterdir()) == []
+
+        server.close()
+        await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
+def test_oversize_frame_is_dropped(tmp_path):
+    bob = keys.generate_keypair(P256)
+
+    async def scenario():
+        server = await drop.serve("127.0.0.1", 0, bob, tmp_path / "recv", lambda rf: None)
+        port = server.sockets[0].getsockname()[1]
+
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write((drop.MAX_FRAME_SIZE + 1).to_bytes(4, "big"))
+        await writer.drain()
+        assert await reader.read() == b""
+        writer.close()
+
+        probe_reader, probe_writer = await asyncio.open_connection("127.0.0.1", port)
+        probe_writer.close()
+
+        server.close()
+        await server.wait_closed()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
 def test_filename_collision_is_renamed(tmp_path):
     alice = keys.generate_keypair(P256)
     bob = keys.generate_keypair(P256)

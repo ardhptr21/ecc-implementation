@@ -68,6 +68,8 @@ def _parse(blob):
         header = json.loads(header_bytes)
     except json.JSONDecodeError as exc:
         raise FormatError(f"invalid header JSON: {exc}") from exc
+    if not isinstance(header, dict):
+        raise FormatError("envelope header is not a JSON object")
     return header, body
 
 
@@ -136,33 +138,40 @@ def encrypt(curve, plaintext, recipients, signer=None, log=None):
 def decrypt(blob, identity, log=None):
     emit = log or (lambda *_: None)
     header, body_ct = _parse(blob)
-    curve = get_curve(header["curve"])
-    my_fp = keys.fingerprint(identity.public)
-    emit(
-        f"envelope: curve {header['curve']}, {len(header['recipients'])} recipient(s), "
-        f"{'signed' if 'signature' in header else 'unsigned'}"
-    )
+    try:
+        curve = get_curve(header["curve"])
+        recipients = header["recipients"]
+        body_nonce = bytes.fromhex(header["body_nonce"])
+        my_fp = keys.fingerprint(identity.public)
+        emit(
+            f"envelope: curve {header['curve']}, {len(recipients)} recipient(s), "
+            f"{'signed' if 'signature' in header else 'unsigned'}"
+        )
+        block = next((r for r in recipients if r["fingerprint"] == my_fp), None)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FormatError(f"malformed envelope header: {exc}") from exc
 
-    block = next((r for r in header["recipients"] if r["fingerprint"] == my_fp), None)
     if block is None:
         raise NotARecipientError("this identity is not a recipient of the envelope")
     emit(f"matched my recipient block ({my_fp[:16]}..)")
 
-    eph_pub = codec.point_from_bytes(curve, bytes.fromhex(block["ephemeral"]))
-    shared = ecdh.shared_secret_bytes(identity.private, eph_pub)
-    emit(f"ECDH shared secret x(d*E) = {shared[:10].hex()}..  (matches sender)")
-    kek = sym.hkdf_sha256(shared, bytes.fromhex(block["salt"]), HKDF_INFO)
-    emit(f"HKDF-SHA256 -> KEK {kek[:8].hex()}..")
     try:
+        eph_pub = codec.point_from_bytes(curve, bytes.fromhex(block["ephemeral"]))
+        shared = ecdh.shared_secret_bytes(identity.private, eph_pub)
+        emit(f"ECDH shared secret x(d*E) = {shared[:10].hex()}..  (matches sender)")
+        kek = sym.hkdf_sha256(shared, bytes.fromhex(block["salt"]), HKDF_INFO)
+        emit(f"HKDF-SHA256 -> KEK {kek[:8].hex()}..")
         dek = sym.aes_gcm_decrypt(
             kek, bytes.fromhex(block["wrap_nonce"]), bytes.fromhex(block["wrapped_key"])
         )
         emit("DEK unwrapped; decrypting body with AES-256-GCM")
-        plaintext = sym.aes_gcm_decrypt(dek, bytes.fromhex(header["body_nonce"]), body_ct)
+        plaintext = sym.aes_gcm_decrypt(dek, body_nonce, body_ct)
         emit(f"body decrypted: {len(plaintext)} bytes recovered")
         return plaintext
     except InvalidTag as exc:
         raise DecryptionError("authentication failed (wrong key or tampered)") from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FormatError(f"malformed recipient block: {exc}") from exc
 
 
 def verify_signature(blob):
@@ -170,10 +179,16 @@ def verify_signature(blob):
     sig = header.get("signature")
     if sig is None:
         return False, None
-    curve = get_curve(header["curve"])
-    signer_public = codec.point_from_bytes(curve, bytes.fromhex(sig["signer_public"]))
+    try:
+        curve = get_curve(header["curve"])
+        signer_public = codec.point_from_bytes(curve, bytes.fromhex(sig["signer_public"]))
+        r, s = sig["r"], sig["s"]
+        if not (isinstance(r, int) and isinstance(s, int)):
+            raise ValueError("signature r/s must be integers")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FormatError(f"malformed signature block: {exc}") from exc
     signed_data = _canonical(header) + body_ct
-    valid = ecdsa.verify(signer_public, signed_data, (sig["r"], sig["s"]))
+    valid = ecdsa.verify(signer_public, signed_data, (r, s))
     return valid, signer_public
 
 

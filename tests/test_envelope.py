@@ -78,3 +78,14 @@ def test_inspect_summary():
 def test_bad_magic_rejected():
     with pytest.raises(envelope.FormatError):
         envelope.inspect(b"not an envelope at all")
+
+@pytest.mark.parametrize(
+    "header",
+    [b"{}", b"[1]", b'{"curve":"bogus","body_nonce":"00","recipients":[]}',
+     b'{"curve":"P-256","body_nonce":"zz","recipients":[{"fingerprint":"x"}]}'],
+)
+def test_malformed_header_raises_vault_error(header):
+    bob = keys.generate_keypair(P256)
+    blob = envelope.MAGIC + len(header).to_bytes(4, "big") + header
+    with pytest.raises(envelope.VaultError):
+        envelope.decrypt(blob, bob)
