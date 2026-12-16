@@ -4,8 +4,7 @@ from dataclasses import dataclass
 
 from zeroconf import ServiceBrowser, ServiceInfo, ServiceListener, Zeroconf
 
-import keys
-from curves import get_curve
+import ecc
 
 SERVICE_TYPE = "_eccvault._tcp.local."
 
@@ -19,11 +18,11 @@ class Peer:
     public_hex: str
 
     def public_key(self):
-        return keys.public_key_from_bytes(get_curve(self.curve), bytes.fromhex(self.public_hex))
+        return ecc.public_key_from_bytes(ecc.get_curve(self.curve), bytes.fromhex(self.public_hex))
 
     @property
     def fingerprint(self):
-        return keys.fingerprint(self.public_key())
+        return ecc.fingerprint(self.public_key())
 
 
 def local_ip():
@@ -41,7 +40,7 @@ def txt_properties(name, identity):
     return {
         b"name": name.encode(),
         b"curve": identity.curve.name.encode(),
-        b"pub": keys.public_key_to_bytes(identity.public, compressed=True).hex().encode(),
+        b"pub": ecc.public_key_to_bytes(identity.public, compressed=True).hex().encode(),
     }
 
 
@@ -110,7 +109,7 @@ class Discovery:
         self._info = None
 
     def start(self):
-        short_fp = keys.fingerprint(self.identity.public)[:12]
+        short_fp = ecc.fingerprint(self.identity.public)[:12]
         instance = f"{self.name}-{short_fp}"
         service_name = f"{instance}.{SERVICE_TYPE}"
         self._info = ServiceInfo(

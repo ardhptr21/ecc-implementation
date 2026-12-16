@@ -1,29 +1,30 @@
 import pytest
 
-import ecdh
-import keys
-from curves import P256, secp256k1, toy
+import ecc
+from ecc import P256, secp256k1
 
-@pytest.mark.parametrize("curve", [toy, P256, secp256k1])
+
+@pytest.mark.parametrize("curve", [P256, secp256k1])
 def test_shared_secret_is_symmetric(curve):
-    a = keys.generate_keypair(curve)
-    b = keys.generate_keypair(curve)
-    assert ecdh.shared_secret(a.private, b.public) == ecdh.shared_secret(
+    a = ecc.generate_keypair(curve)
+    b = ecc.generate_keypair(curve)
+    assert ecc.shared_secret_bytes(a.private, b.public) == ecc.shared_secret_bytes(
         b.private, a.public
     )
 
+
 @pytest.mark.parametrize("curve", [P256, secp256k1])
-def test_shared_secret_bytes_width(curve):
-    a = keys.generate_keypair(curve)
-    b = keys.generate_keypair(curve)
-    secret = ecdh.shared_secret_bytes(a.private, b.public)
-    assert len(secret) == (curve.p.bit_length() + 7) // 8
-    assert secret == ecdh.shared_secret_bytes(b.private, a.public)
+def test_shared_secret_width(curve):
+    a = ecc.generate_keypair(curve)
+    b = ecc.generate_keypair(curve)
+    secret = ecc.shared_secret_bytes(a.private, b.public)
+    assert len(secret) == (curve.key_size + 7) // 8
+
 
 def test_distinct_pairs_differ():
-    a = keys.generate_keypair(P256)
-    b = keys.generate_keypair(P256)
-    c = keys.generate_keypair(P256)
-    assert ecdh.shared_secret(a.private, b.public) != ecdh.shared_secret(
+    a = ecc.generate_keypair(P256)
+    b = ecc.generate_keypair(P256)
+    c = ecc.generate_keypair(P256)
+    assert ecc.shared_secret_bytes(a.private, b.public) != ecc.shared_secret_bytes(
         a.private, c.public
     )

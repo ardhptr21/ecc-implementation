@@ -8,7 +8,7 @@ def run():
     parser = argparse.ArgumentParser(
         prog="ecc-vault",
         description="Encrypted peer-to-peer file drop over the local network, "
-        "built on a from-scratch elliptic-curve implementation.",
+        "built on elliptic-curve cryptography (ECIES + ECDSA).",
     )
     parser.add_argument(
         "--name",

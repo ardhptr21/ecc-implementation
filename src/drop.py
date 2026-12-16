@@ -4,8 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import ecc
 import envelope
-import keys
 
 
 MAX_FRAME_SIZE = 1 << 30
@@ -132,7 +132,7 @@ async def handle_incoming(reader, writer, identity, received_dir, log=None):
         filename=filename,
         saved_path=dest,
         size=len(content),
-        sender_fingerprint=keys.fingerprint(signer_pub),
+        sender_fingerprint=ecc.fingerprint(signer_pub),
         signature_valid=True,
     )
 

@@ -1,8 +1,7 @@
 # ecc-vault
 
-An encrypted peer-to-peer file drop for the local network, built on a
-**from-scratch elliptic-curve cryptography implementation**. Final project for a
-cryptography course.
+An encrypted peer-to-peer file drop for the local network, built on
+**elliptic-curve cryptography**. Final project for a cryptography course.
 
 People on the same network are **auto-discovered** — no IP addresses to type and
 no keys to exchange first. Each file is encrypted to the recipient's public key
@@ -16,16 +15,15 @@ is **end-to-end encrypted and authenticated**.
 - **Hybrid ECIES** — the shared secret (via HKDF) wraps a per-file AES-256-GCM key
 - **ECDSA** — every file is signed and verified on arrival
 
-### From-scratch vs. library
+### Cryptography used
 
-All **elliptic-curve math is our own implementation** (`src/`): field
-arithmetic, the group law, key generation, ECDH, and ECDSA. Only the standard
-**non-ECC** primitives — AES-256-GCM, HKDF-SHA256, SHA-256 — use the
-[`cryptography`](https://cryptography.io) library, which the test suite also uses
-to **cross-validate** that our keygen, ECDH, and ECDSA interoperate with a
-reference implementation.
+The elliptic-curve operations — key generation, ECDH, and ECDSA — use the
+[`cryptography`](https://cryptography.io) library's EC primitives, as do the
+symmetric parts (AES-256-GCM, HKDF-SHA256, SHA-256). The code in `src/` is a set
+of small, readable wrappers (`keys.py`, `ecdh.py`, `ecdsa.py`, `envelope.py`) so
+the ECC data flow stays easy to follow and explain.
 
-Curve: **NIST P-256**.
+Curve: **NIST P-256** (`secp256r1`); secp256k1 is also supported.
 
 ## Setup
 
@@ -126,13 +124,7 @@ the DEK, decrypts the body, and checks the signature.
 
 ```
 src/
-  field.py        modular arithmetic (inverse, sqrt)
-  curve.py        Curve + Point, group law, scalar multiplication
-  curves.py       secp256k1, P-256, a toy curve
-  codec.py        SEC1 point/scalar encoding
-  keys.py         key generation + serialization + fingerprints
-  ecdh.py         Diffie-Hellman shared secret
-  ecdsa.py        sign / verify
+  ecc.py          curves, keys, ECDH, ECDSA (via cryptography)
   symmetric.py    AES-GCM, HKDF (cryptography library)
   envelope.py     hybrid ECIES + wire format
   identity.py     your on-disk keypair
@@ -140,7 +132,7 @@ src/
   drop.py         encrypted LAN file transfer
   drop_tui.py     the terminal UI
   cli.py          argument parsing / entry point
-tests/            unit tests + cross-validation against `cryptography`
+tests/            unit tests for keys, ECDH, ECDSA, the envelope, and transfers
 ```
 
 ## Tests
@@ -149,23 +141,18 @@ tests/            unit tests + cross-validation against `cryptography`
 uv run pytest
 ```
 
-Covers the group law, ECDH, ECDSA, SEC1 round-trips, the envelope (round-trip,
-tamper detection, signatures), the file transfer, a headless UI smoke test, and
-interoperability with the `cryptography` library.
+Covers key/SEC1 round-trips, ECDH, ECDSA, the envelope (round-trip, tamper
+detection, signatures), the file transfer, and a headless UI smoke test.
 
-## Educational limitations
+## Limitations
 
-This is a learning implementation, not production crypto:
+This is a learning/demo app, not a hardened product:
 
-- Scalar multiplication is **not constant-time** (double-and-add leaks via
-  timing/side channels); a real library uses constant-time ladders.
-- Point/scalar validation is basic; no defense against invalid-curve or
-  small-subgroup attacks beyond on-curve checks.
-- ECDSA uses a random nonce (not RFC 6979 deterministic); nonce reuse or bias
-  would leak the private key.
+- The identity private key is stored unencrypted in `~/.ecc-vault/identity.key`.
+- There is no replay protection; a captured envelope could be re-sent.
 - Peer discovery over mDNS is unauthenticated, so a spoofed advertisement could
   offer a wrong public key; confirm fingerprints before sending anything
   sensitive.
 
-For protecting real data, use a vetted library. For *understanding how ECC
-works*, that's exactly the point here.
+The underlying elliptic-curve and symmetric primitives come from the vetted
+[`cryptography`](https://cryptography.io) library.

@@ -8,8 +8,8 @@ src = os.path.join(SPECPATH, "..", "src")
 datas = []
 binaries = []
 hiddenimports = [
-    "cli", "codec", "curve", "curves", "discovery", "drop", "drop_tui",
-    "ecdh", "ecdsa", "envelope", "field", "identity", "keys", "symmetric",
+    "cli", "discovery", "drop", "drop_tui",
+    "ecc", "envelope", "identity", "symmetric",
 ]
 
 for package in ("textual", "zeroconf", "ifaddr", "rich"):

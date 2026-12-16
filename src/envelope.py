@@ -2,12 +2,8 @@ import json
 
 from cryptography.exceptions import InvalidTag
 
-import codec
-import ecdh
-import ecdsa
-import keys
+import ecc
 import symmetric as sym
-from curves import get_curve
 
 MAGIC = b"ECCVAULT1"
 VERSION = 1
@@ -76,12 +72,12 @@ def encrypt(curve, plaintext, recipients, signer=None, log=None):
 
     recipient_blocks = []
     for pub in recipients:
-        fp = keys.fingerprint(pub)
+        fp = ecc.fingerprint(pub)
         emit(f"recipient {fp[:16]}..:")
-        eph = keys.generate_private_key(curve)
-        eph_pub = keys.derive_public_key(curve, eph)
-        emit(f"  ephemeral key E = e*G ({codec.point_to_bytes(eph_pub, compressed=True)[:6].hex()}..)")
-        shared = ecdh.shared_secret_bytes(eph, pub)
+        eph = ecc.generate_keypair(curve)
+        eph_pub = eph.public
+        emit(f"  ephemeral key E = e*G ({ecc.public_key_to_bytes(eph_pub, compressed=True)[:6].hex()}..)")
+        shared = ecc.shared_secret_bytes(eph.private, pub)
         emit(f"  ECDH shared secret x(e*Q) = {shared[:10].hex()}..")
         salt = sym.random_bytes(sym.SALT_SIZE)
         kek = sym.hkdf_sha256(shared, salt, HKDF_INFO)
@@ -91,7 +87,7 @@ def encrypt(curve, plaintext, recipients, signer=None, log=None):
         recipient_blocks.append(
             {
                 "fingerprint": fp,
-                "ephemeral": codec.point_to_bytes(eph_pub, compressed=True).hex(),
+                "ephemeral": ecc.public_key_to_bytes(eph_pub, compressed=True).hex(),
                 "salt": salt.hex(),
                 "wrap_nonce": wrap_nonce.hex(),
                 "wrapped_key": wrapped.hex(),
@@ -107,9 +103,9 @@ def encrypt(curve, plaintext, recipients, signer=None, log=None):
 
     if signer is not None:
         signed_data = _canonical(header) + body_ct
-        r, s = ecdsa.sign(curve, signer.private, signed_data)
+        r, s = ecc.sign(signer.private, signed_data)
         header["signature"] = {
-            "signer_public": codec.point_to_bytes(signer.public, compressed=True).hex(),
+            "signer_public": ecc.public_key_to_bytes(signer.public, compressed=True).hex(),
             "r": r,
             "s": s,
         }
@@ -127,10 +123,10 @@ def decrypt(blob, identity, log=None):
     emit = log or (lambda *_: None)
     header, body_ct = _parse(blob)
     try:
-        curve = get_curve(header["curve"])
+        curve = ecc.get_curve(header["curve"])
         recipients = header["recipients"]
         body_nonce = bytes.fromhex(header["body_nonce"])
-        my_fp = keys.fingerprint(identity.public)
+        my_fp = ecc.fingerprint(identity.public)
         emit(
             f"envelope: curve {header['curve']}, {len(recipients)} recipient(s), "
             f"{'signed' if 'signature' in header else 'unsigned'}"
@@ -144,8 +140,8 @@ def decrypt(blob, identity, log=None):
     emit(f"matched my recipient block ({my_fp[:16]}..)")
 
     try:
-        eph_pub = codec.point_from_bytes(curve, bytes.fromhex(block["ephemeral"]))
-        shared = ecdh.shared_secret_bytes(identity.private, eph_pub)
+        eph_pub = ecc.public_key_from_bytes(curve, bytes.fromhex(block["ephemeral"]))
+        shared = ecc.shared_secret_bytes(identity.private, eph_pub)
         emit(f"ECDH shared secret x(d*E) = {shared[:10].hex()}..  (matches sender)")
         kek = sym.hkdf_sha256(shared, bytes.fromhex(block["salt"]), HKDF_INFO)
         emit(f"HKDF-SHA256 -> KEK {kek[:8].hex()}..")
@@ -168,13 +164,13 @@ def verify_signature(blob):
     if sig is None:
         return False, None
     try:
-        curve = get_curve(header["curve"])
-        signer_public = codec.point_from_bytes(curve, bytes.fromhex(sig["signer_public"]))
+        curve = ecc.get_curve(header["curve"])
+        signer_public = ecc.public_key_from_bytes(curve, bytes.fromhex(sig["signer_public"]))
         r, s = sig["r"], sig["s"]
         if not (isinstance(r, int) and isinstance(s, int)):
             raise ValueError("signature r/s must be integers")
     except (KeyError, TypeError, ValueError) as exc:
         raise FormatError(f"malformed signature block: {exc}") from exc
     signed_data = _canonical(header) + body_ct
-    valid = ecdsa.verify(signer_public, signed_data, (r, s))
+    valid = ecc.verify(signer_public, signed_data, (r, s))
     return valid, signer_public

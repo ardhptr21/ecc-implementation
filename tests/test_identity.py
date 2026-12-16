@@ -1,4 +1,4 @@
-import keys
+import ecc
 from identity import load_or_create
 
 
@@ -9,8 +9,10 @@ def test_creates_and_persists_identity(tmp_path):
 
     again = load_or_create(home=tmp_path)
     assert again.name == "ardhi"
-    assert again.keypair.private == first.keypair.private
-    assert keys.fingerprint(again.keypair.public) == first.fingerprint
+    assert ecc.private_key_to_bytes(again.keypair.private) == ecc.private_key_to_bytes(
+        first.keypair.private
+    )
+    assert ecc.fingerprint(again.keypair.public) == first.fingerprint
 
 
 def test_rename_updates_stored_identity(tmp_path):

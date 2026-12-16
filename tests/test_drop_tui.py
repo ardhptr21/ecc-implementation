@@ -3,8 +3,8 @@ import socket
 
 import discovery as disco
 import drop
-import keys
-from curves import P256
+import ecc
+from ecc import P256
 from drop_tui import DropApp
 from identity import Identity
 
@@ -36,14 +36,14 @@ def _peer(name, kp, port):
         name=name,
         address="127.0.0.1",
         port=port,
-        curve="P-256",
-        public_hex=keys.public_key_to_bytes(kp.public, compressed=True).hex(),
+        curve="secp256r1",
+        public_hex=ecc.public_key_to_bytes(kp.public, compressed=True).hex(),
     )
 
 
 def test_drop_tui_receives_file(tmp_path):
-    bob = Identity("bob", keys.generate_keypair(P256))
-    alice = keys.generate_keypair(P256)
+    bob = Identity("bob", ecc.generate_keypair(P256))
+    alice = ecc.generate_keypair(P256)
 
     port = _free_port()
     recv_dir = tmp_path / "recv"
@@ -83,8 +83,8 @@ def test_selecting_a_file_in_the_modal_does_not_reopen_it(tmp_path, monkeypatch)
     (tmp_path / "a.txt").write_bytes(b"a")
     (tmp_path / "b.txt").write_bytes(b"b")
 
-    alice = Identity("alice", keys.generate_keypair(P256))
-    bob = keys.generate_keypair(P256)
+    alice = Identity("alice", ecc.generate_keypair(P256))
+    bob = ecc.generate_keypair(P256)
     app = DropApp(
         alice, host="127.0.0.1", port=_free_port(),
         received_dir=tmp_path / "recv", discovery=_FakeDiscovery([_peer("bob", bob, _free_port())]),
@@ -110,8 +110,8 @@ def test_selecting_a_file_in_the_modal_does_not_reopen_it(tmp_path, monkeypatch)
 
 
 def test_drop_tui_sends_file(tmp_path):
-    alice = Identity("alice", keys.generate_keypair(P256))
-    carol = keys.generate_keypair(P256)
+    alice = Identity("alice", ecc.generate_keypair(P256))
+    carol = ecc.generate_keypair(P256)
 
     carol_port = _free_port()
     self_port = _free_port()

@@ -1,7 +1,7 @@
 [project]
 name = "ecc"
 version = "0.1.0"
-description = "Encrypted peer-to-peer LAN file drop built on a from-scratch ECC implementation (ECIES + ECDSA)."
+description = "Encrypted peer-to-peer LAN file drop built on elliptic-curve cryptography (ECIES + ECDSA)."
 readme = "README.md"
 authors = [
     { name = "ardhptr21", email = "ardhiputrapradana21@gmail.com" }
